@@ -50,6 +50,36 @@ describe("user-guide search", () => {
     ] } });
   });
 
+  it.each([
+    ["fr_FR", "fr"], ["fr-FR", "fr"], ["en_US", "en"], ["en-GB", "en"], ["FR-ca", "fr"], ["en-001", "en"]
+  ])("finds %s guides with the base language %s", async (locale, language) => {
+    const query = language === "fr" ? "dépenses" : "expense";
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      return Response.json(body.lang === language && body.query === query ? [{ ...page, lang: language }] : []);
+    });
+    const { client } = await connected(fetcher);
+    const result = await client.callTool({ name: "docs_search", arguments: { query, lang: locale } });
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toMatchObject({ data: { pages: [{ lang: language, path: page.path }] } });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([undefined, "de_DE", "fr-unsupported"])
+    ("passes through an omitted or unsupported guide language: %s", async lang => {
+      const fetcher = vi.fn<typeof fetch>(async () => Response.json([]));
+      const { client } = await connected(fetcher);
+      const result = await client.callTool({ name: "docs_search", arguments: { query: "expense", lang } });
+      expect(result.isError).not.toBe(true);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      const sent = JSON.parse(String(fetcher.mock.calls[0]![1]?.body));
+      if (lang === undefined) {
+        expect(sent).not.toHaveProperty("lang");
+      } else {
+        expect(sent.lang).toBe(lang);
+      }
+    });
+
   it("returns an empty search and retains native access errors", async () => {
     const empty = await connected(vi.fn<typeof fetch>(async () => Response.json([])));
     expect((await empty.client.callTool({ name: "docs_search", arguments: { query: "no matching guide" } })).structuredContent)

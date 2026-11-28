@@ -59,7 +59,7 @@ Use `odoo_call_method` when a legitimate public Distribution method has no MCP s
 
 ## Semantic catalogue
 
-Use `docs_search` for guidance before inventing a workflow. It reads the running release’s guide through `usl.docs.guide.search_pages`; generic `odoo_call_method` access remains available for full page steps and screenshot references via `read_page`. Abstract guide access is authorized by Odoo, without requiring CRUD metadata.
+Use `docs_search` for guidance before inventing a workflow. It reads the running release’s guide through `usl.docs.guide.search_pages`; generic `odoo_call_method` access remains available for full page steps and screenshot references via `read_page`. Use `fr` or `en` to filter by language. Regional locales such as `fr_FR` and `en-US` find the same guides. Omit the language to search all translations. Abstract guide access is authorized by Odoo, without requiring CRUD metadata.
 
 Current context helpers cover partners, record activities, project tasks, invoices, individual expenses, expense batches, Home attention, B2C orders, the rebuilt Accounting overview/reports, and the USL document archive. They return bounded high-signal context and warnings when optional linked context cannot be read.
 
