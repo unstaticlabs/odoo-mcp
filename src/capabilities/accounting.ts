@@ -2,6 +2,7 @@ import { z } from "zod";
 import { OdooClient } from "../odoo/client.js";
 import { attributedContext, DomainSchema, OdooContextSchema, PositiveIdSchema } from "../odoo/schemas.js";
 import type { RequestContext } from "../runtime/context.js";
+import { readCuratedFields } from "./field_compat.js";
 import { CapabilityRegistry, defineCapability } from "./registry.js";
 
 const RecordSchema = z.record(z.string(), z.unknown());
@@ -143,13 +144,14 @@ export function registerAccountingCapabilities(registry: CapabilityRegistry, cli
     async handler({ company_id, account_codes, date_to, open_item_limit, context: requestedContext }, context, signal) {
       const common = companyContext(requestedContext, company_id, context);
       const codes = [...new Set(account_codes)];
-      const accounts = await client.call<Record<string, unknown>[]>(context, "account.account", "search_read", {
+      const warnings: string[] = [];
+      const accounts = await readCuratedFields<Record<string, unknown>[]>(client, context, "account.account", "search_read", {
         domain: [["company_ids", "in", [company_id]], ["code", "in", codes]],
         fields: ["display_name", "code", "name", "account_type", "reconcile", "currency_id", "company_ids"],
         order: "code asc, id asc",
         limit: 50,
         context: common
-      }, { signal });
+      }, warnings, signal);
       const accountIds = accounts.map((account) => account.id).filter((id): id is number => Number.isInteger(id));
       const balanceDomain: z.infer<typeof DomainSchema> = [
         ["company_id", "=", company_id], ["move_id.state", "=", "posted"],
@@ -160,7 +162,7 @@ export function registerAccountingCapabilities(registry: CapabilityRegistry, cli
         accounts: [], balances: [], open_items: [], missing_codes: codes,
         open_item_count: 0, open_item_domain: openItemDomain, open_items_returned: 0,
         open_items_truncated: false, read_consistency: "separate_reads" as const
-      } };
+      }, ...(warnings.length ? { warnings } : {}) };
       const [balances, openItems, openItemCount] = await Promise.all([
         client.call<Record<string, unknown>[]>(context, "account.move.line", "formatted_read_group", {
           domain: balanceDomain,
@@ -169,13 +171,13 @@ export function registerAccountingCapabilities(registry: CapabilityRegistry, cli
           limit: 50,
           context: common
         }, { signal }),
-        client.call<Record<string, unknown>[]>(context, "account.move.line", "search_read", {
+        readCuratedFields<Record<string, unknown>[]>(client, context, "account.move.line", "search_read", {
           domain: openItemDomain,
           fields: ["date", "move_id", "account_id", "partner_id", "name", "ref", "debit", "credit", "balance", "amount_residual", "currency_id", "amount_currency"],
           order: "date desc, id desc",
           limit: open_item_limit,
           context: common
-        }, { signal }),
+        }, warnings, signal),
         client.call<number>(context, "account.move.line", "search_count", {
           domain: openItemDomain, context: common
         }, { signal })
@@ -186,7 +188,7 @@ export function registerAccountingCapabilities(registry: CapabilityRegistry, cli
         open_item_count: openItemCount, open_item_domain: openItemDomain,
         open_items_returned: openItems.length, open_items_truncated: openItemCount > openItems.length,
         read_consistency: "separate_reads" as const
-      } };
+      }, ...(warnings.length ? { warnings } : {}) };
     }
   }));
 
@@ -219,14 +221,15 @@ export function registerAccountingCapabilities(registry: CapabilityRegistry, cli
       const domain: unknown[] = [["company_id", "=", company_id]];
       if (period_key) domain.push(["period_key", "=", period_key]);
       if (report_key) domain.push(["report_key", "=", report_key]);
-      const lines = await client.call<Record<string, unknown>[]>(context, "rebuild.account.management.summary.line", "search_read", {
+      const warnings: string[] = [];
+      const lines = await readCuratedFields<Record<string, unknown>[]>(client, context, "rebuild.account.management.summary.line", "search_read", {
         domain,
         fields: ["company_id", "company_currency_id", "period_key", "report_key", "report_name", "line_sequence", "line_code", "line_name", "metric_type", "source_formula", "drilldown_kind", "move_line_count", "amount", "metric_value"],
         order: "period_key asc, report_key asc, line_sequence asc, id asc",
         limit,
         context: companyContext(requestedContext, company_id, context)
-      }, { signal });
-      return { data: { lines } };
+      }, warnings, signal);
+      return { data: { lines }, ...(warnings.length ? { warnings } : {}) };
     }
   }));
 
@@ -258,14 +261,15 @@ export function registerAccountingCapabilities(registry: CapabilityRegistry, cli
     async handler({ company_id, period_key, account_codes, limit, context: requestedContext }, context, signal) {
       const domain: unknown[] = [["company_id", "=", company_id], ["period_key", "=", period_key]];
       if (account_codes?.length) domain.push(["account_code", "in", [...new Set(account_codes)]]);
-      const lines = await client.call<Record<string, unknown>[]>(context, "rebuild.account.tax.report.line", "search_read", {
+      const warnings: string[] = [];
+      const lines = await readCuratedFields<Record<string, unknown>[]>(client, context, "rebuild.account.tax.report.line", "search_read", {
         domain,
         fields: ["company_id", "company_currency_id", "period_key", "report_section", "tax_tag_id", "tax_tag_name", "account_id", "account_code", "account_name", "move_line_count", "debit", "credit", "balance", "tax_base_amount"],
         order: "report_section asc, tax_tag_name asc, account_code asc, id asc",
         limit,
         context: companyContext(requestedContext, company_id, context)
-      }, { signal });
-      return { data: { lines } };
+      }, warnings, signal);
+      return { data: { lines }, ...(warnings.length ? { warnings } : {}) };
     }
   }));
 }

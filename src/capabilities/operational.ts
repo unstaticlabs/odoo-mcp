@@ -12,6 +12,7 @@ import {
 } from "../odoo/schemas.js";
 import type { RequestContext } from "../runtime/context.js";
 import { EXPENSE_ATTACHMENT_FIELDS, EXPENSE_CONTEXT_FIELDS } from "./curated_fields.js";
+import { readCuratedFields } from "./field_compat.js";
 import { CapabilityRegistry, defineCapability } from "./registry.js";
 
 const RecordSchema = z.record(z.string(), z.unknown());
@@ -388,19 +389,20 @@ export function registerOperationalCapabilities(registry: CapabilityRegistry, cl
     output: z.object({ expenses: RecordsSchema, attachments: RecordsSchema }).strict(),
     async handler({ expense_ids, context: requestedContext }, context, signal) {
       const common = rpcContext(requestedContext, context);
+      const warnings: string[] = [];
       const [expenses, attachments] = await Promise.all([
-        client.call<Record<string, unknown>[]>(context, "hr.expense", "read", {
+        readCuratedFields<Record<string, unknown>[]>(client, context, "hr.expense", "read", {
           ids: expense_ids,
           fields: [...EXPENSE_CONTEXT_FIELDS],
           context: common
-        }, { signal }),
-        client.call<Record<string, unknown>[]>(context, "ir.attachment", "search_read", {
+        }, warnings, signal),
+        readCuratedFields<Record<string, unknown>[]>(client, context, "ir.attachment", "search_read", {
           domain: [["res_model", "=", "hr.expense"], ["res_id", "in", expense_ids]],
           fields: [...EXPENSE_ATTACHMENT_FIELDS],
           order: "res_id asc, id asc",
           limit: 200,
           context: common
-        }, { signal })
+        }, warnings, signal)
       ]);
       return {
         data: {
@@ -409,7 +411,8 @@ export function registerOperationalCapabilities(registry: CapabilityRegistry, cl
             return id > 0 ? { ...expense, _ref: recordRef(context, "hr.expense", id, String(expense.display_name ?? "")) } : expense;
           }),
           attachments
-        }
+        },
+        ...(warnings.length ? { warnings } : {})
       };
     }
   }));
