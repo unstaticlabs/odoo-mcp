@@ -63,6 +63,8 @@ Use `docs_search` for guidance before inventing a workflow. It reads the running
 
 Current context helpers cover partners, record activities, project tasks, invoices, individual expenses, expense batches, Home attention, B2C orders, the rebuilt Accounting overview/reports, and the USL document archive. They return bounded high-signal context and warnings when optional linked context cannot be read.
 
+The connector and Odoo are released independently. When a context helper's own field list names a field this Odoo release does not have yet, the helper reads again once without it, asks native `fields_get` once, and returns a warning naming the model and field in `warnings`; the record simply lacks that field. Any other error, and every field a caller names in a generic tool (`odoo_read_records`, `odoo_search_records`, `odoo_aggregate_records`, `odoo_call_method`), reaches the caller unchanged.
+
 The Accounting overview keeps all-date ledger totals separate from the open annual
 closing workspace and latest operational closing. Its legacy `draft_expense_count`
 means expenses still to process: draft, submitted and approved. It is not an

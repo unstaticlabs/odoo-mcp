@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { readDocumentBinary } from "./document_binary.js";
 import { CapabilityInputError } from "../runtime/envelope.js";
-import { OdooClient, OdooError } from "../odoo/client.js";
+import { OdooClient } from "../odoo/client.js";
 import {
   attributedContext,
   ModelNameSchema,
@@ -10,6 +10,7 @@ import {
 } from "../odoo/schemas.js";
 import type { RequestContext } from "../runtime/context.js";
 import { PROJECT_TASK_CONTEXT_FIELDS, PROJECT_TASK_WAITING_FIELDS } from "./curated_fields.js";
+import { readCuratedFields } from "./field_compat.js";
 import { propertySummaries, sourcesReferences } from "./project_cards.js";
 import { CapabilityRegistry, defineCapability } from "./registry.js";
 
@@ -84,24 +85,12 @@ function ref(context: RequestContext, model: string, id: number, displayName?: u
 
 async function readTaskContext(
   client: OdooClient, context: RequestContext, taskId: number,
-  common: Record<string, unknown>, signal?: AbortSignal
+  common: Record<string, unknown>, warnings: string[], signal?: AbortSignal
 ) {
-  const read = (fields: readonly string[]) => client.call<Record<string, unknown>[]>(context, "project.task", "read", {
-    ids: [taskId], fields, context: common
-  }, { signal });
-  try {
-    return await read([...PROJECT_TASK_CONTEXT_FIELDS, ...PROJECT_TASK_WAITING_FIELDS]);
-  } catch (error) {
-    // Only negotiate when Odoo names an absent Waiting field. Current servers need one task read.
-    if (!(error instanceof OdooError) || !["odoo_server_error", "invalid_request"].includes(error.code)) throw error;
-    const missing = PROJECT_TASK_WAITING_FIELDS.find(field => error.message === `Invalid field '${field}' on 'project.task'`);
-    if (!missing) throw error;
-    const metadata = await client.call<Record<string, unknown>>(context, "project.task", "fields_get", {
-      allfields: PROJECT_TASK_WAITING_FIELDS, attributes: ["type"], context: common
-    }, { signal });
-    if (!metadata || typeof metadata !== "object" || Array.isArray(metadata) || Object.hasOwn(metadata, missing)) throw error;
-    return read([...PROJECT_TASK_CONTEXT_FIELDS, ...PROJECT_TASK_WAITING_FIELDS.filter(field => Object.hasOwn(metadata, field))]);
-  }
+  // The Waiting fields come with a newer Odoo release: an older one lacks them and the read repeats without them.
+  return readCuratedFields(client, context, "project.task", "read", {
+    ids: [taskId], fields: [...PROJECT_TASK_CONTEXT_FIELDS, ...PROJECT_TASK_WAITING_FIELDS], context: common
+  }, warnings, signal);
 }
 
 async function recordActivities(
@@ -111,15 +100,16 @@ async function recordActivities(
   id: number,
   limit: number,
   requestedContext: Record<string, unknown>,
+  warnings: string[],
   signal: AbortSignal
 ) {
-  return client.call<Record<string, unknown>[]>(context, "mail.activity", "search_read", {
+  return readCuratedFields<Record<string, unknown>[]>(client, context, "mail.activity", "search_read", {
     domain: [["res_model", "=", model], ["res_id", "=", id]],
     fields: ["display_name", "activity_type_id", "summary", "note", "date_deadline", "user_id", "state"],
     order: "date_deadline asc, id asc",
     limit,
     context: rpcContext(requestedContext, context)
-  }, { signal });
+  }, warnings, signal);
 }
 
 const VOICE_MODULE = "usl_voice";
@@ -131,6 +121,7 @@ async function recordMessages(
   id: number,
   limit: number,
   requestedContext: Record<string, unknown>,
+  warnings: string[],
   signal: AbortSignal
 ) {
   // A voice note has an empty body: its text lives in usl_voice_notes, which
@@ -138,13 +129,13 @@ async function recordMessages(
   // add-on, and an unknown field would fail the whole read, so ask for it only
   // when the module is known to be installed.
   const voice = context.availableModules?.has(VOICE_MODULE) === true;
-  const messages = await client.call<Record<string, unknown>[]>(context, "mail.message", "search_read", {
+  const messages = await readCuratedFields<Record<string, unknown>[]>(client, context, "mail.message", "search_read", {
     domain: [["model", "=", model], ["res_id", "=", id], ["message_type", "!=", "user_notification"]],
     fields: ["date", "author_id", "body", "subtype_id", "message_type", ...(voice ? ["usl_voice_notes"] : [])],
     order: "date desc, id desc",
     limit,
     context: rpcContext(requestedContext, context)
-  }, { signal });
+  }, warnings, signal);
   if (!voice) return messages;
   return messages.map(({ usl_voice_notes: notes, ...message }) => (
     Array.isArray(notes) && notes.length ? { ...message, usl_voice_notes: notes } : message
@@ -207,14 +198,15 @@ export function registerSemanticCapabilities(registry: CapabilityRegistry, clien
     output: ContextOutputSchema,
     async handler({ partner_id, activity_limit, context: requestedContext }, context, signal) {
       const common = rpcContext(requestedContext, context);
-      const rows = await client.call<unknown[]>(context, "res.partner", "read", {
+      const warnings: string[] = [];
+      const rows = await readCuratedFields<unknown[]>(client, context, "res.partner", "read", {
         ids: [partner_id],
         fields: [
           "display_name", "is_company", "parent_id", "child_ids", "email", "phone", "mobile", "website",
           "street", "street2", "city", "zip", "state_id", "country_id", "company_id", "user_id", "category_id", "active"
         ],
         context: common
-      }, { signal });
+      }, warnings, signal);
       const partner = rows[0] as Record<string, unknown> | undefined;
       if (!partner) throw new Error(`res.partner,${partner_id} was not found or is not readable`);
       const relatedIds = new Set<number>();
@@ -225,13 +217,13 @@ export function registerSemanticCapabilities(registry: CapabilityRegistry, clien
       }
       const [relations, activities] = await Promise.all([
         relatedIds.size > 0
-          ? client.call<unknown[]>(context, "res.partner", "read", {
+          ? readCuratedFields<unknown[]>(client, context, "res.partner", "read", {
               ids: [...relatedIds],
               fields: ["display_name", "is_company", "email", "phone", "parent_id", "active"],
               context: common
-            }, { signal })
+            }, warnings, signal)
           : Promise.resolve([]),
-        recordActivities(client, context, "res.partner", partner_id, activity_limit, requestedContext, signal)
+        recordActivities(client, context, "res.partner", partner_id, activity_limit, requestedContext, warnings, signal)
       ]);
       return {
         data: {
@@ -240,7 +232,8 @@ export function registerSemanticCapabilities(registry: CapabilityRegistry, clien
             immediate_relations: relations,
             activities
           }
-        }
+        },
+        ...(warnings.length ? { warnings } : {})
       };
     }
   }));
@@ -273,8 +266,10 @@ export function registerSemanticCapabilities(registry: CapabilityRegistry, clien
     }).strict(),
     output: z.object({ record: z.object({ model: z.string(), id: z.number(), url: z.string() }).strict(), activities: RecordsSchema }).strict(),
     async handler({ model, id, limit, context: requestedContext }, context, signal) {
-      const activities = await recordActivities(client, context, model, id, limit, requestedContext, signal);
-      return { data: { record: { model, id, url: `${context.principal.publicOrigin}/odoo/${model}/${id}` }, activities } };
+      const warnings: string[] = [];
+      const activities = await recordActivities(client, context, model, id, limit, requestedContext, warnings, signal);
+      return { data: { record: { model, id, url: `${context.principal.publicOrigin}/odoo/${model}/${id}` }, activities },
+        ...(warnings.length ? { warnings } : {}) };
     }
   }));
 
@@ -307,10 +302,11 @@ export function registerSemanticCapabilities(registry: CapabilityRegistry, clien
     output: ContextOutputSchema,
     async handler({ task_id, chatter_limit, context: requestedContext }, context, signal) {
       const common = rpcContext(requestedContext, context);
+      const warnings: string[] = [];
       const [rows, activities, messages, documentLinks] = await Promise.all([
-        readTaskContext(client, context, task_id, common, signal),
-        recordActivities(client, context, "project.task", task_id, chatter_limit, requestedContext, signal),
-        recordMessages(client, context, "project.task", task_id, chatter_limit, requestedContext, signal),
+        readTaskContext(client, context, task_id, common, warnings, signal),
+        recordActivities(client, context, "project.task", task_id, chatter_limit, requestedContext, warnings, signal),
+        recordMessages(client, context, "project.task", task_id, chatter_limit, requestedContext, warnings, signal),
         optionalDocumentLinks(client, context, "project.task", task_id, common, signal)
       ]);
       const task = rows[0];
@@ -349,7 +345,7 @@ export function registerSemanticCapabilities(registry: CapabilityRegistry, clien
           dependencies: { enabled, complete, total_count: totalCount, closed_count: closedCount,
             waiting_reason: waitingReason, open_blockers: openBlockers },
           activities, messages, document_links: documentLinks.records } },
-        ...(documentLinks.warning ? { warnings: [documentLinks.warning] } : {})
+        ...(documentLinks.warning || warnings.length ? { warnings: [...warnings, ...(documentLinks.warning ? [documentLinks.warning] : [])] } : {})
       };
     }
   }));
@@ -396,8 +392,9 @@ export function registerSemanticCapabilities(registry: CapabilityRegistry, clien
         return { data: { context: { company_change: snapshot,
           invoice_ref: ref(context, "account.move", move_id) } } };
       }
+      const warnings: string[] = [];
       const [moves, lines, activities, messages, documentLinks] = await Promise.all([
-        client.call<unknown[]>(context, "account.move", "read", {
+        readCuratedFields<unknown[]>(client, context, "account.move", "read", {
           ids: [move_id],
           fields: [
             "display_name", "move_type", "state", "partner_id", "invoice_date", "invoice_date_due", "currency_id",
@@ -405,8 +402,8 @@ export function registerSemanticCapabilities(registry: CapabilityRegistry, clien
             "company_id", "journal_id", "invoice_line_ids", "line_ids", "create_date", "write_date"
           ],
           context: common
-        }, { signal }),
-        client.call<unknown[]>(context, "account.move.line", "search_read", {
+        }, warnings, signal),
+        readCuratedFields<unknown[]>(client, context, "account.move.line", "search_read", {
           domain: [["move_id", "=", move_id], ["display_type", "in", ["product", "tax", "payment_term"]]],
           fields: [
             "display_type", "name", "product_id", "quantity", "price_unit", "price_subtotal", "price_total",
@@ -415,15 +412,15 @@ export function registerSemanticCapabilities(registry: CapabilityRegistry, clien
           order: "sequence asc, id asc",
           limit: 100,
           context: common
-        }, { signal }),
-        recordActivities(client, context, "account.move", move_id, chatter_limit, requestedContext, signal),
-        recordMessages(client, context, "account.move", move_id, chatter_limit, requestedContext, signal),
+        }, warnings, signal),
+        recordActivities(client, context, "account.move", move_id, chatter_limit, requestedContext, warnings, signal),
+        recordMessages(client, context, "account.move", move_id, chatter_limit, requestedContext, warnings, signal),
         optionalDocumentLinks(client, context, "account.move", move_id, common, signal)
       ]);
       const move = moves[0] as Record<string, unknown> | undefined;
       if (!move) throw new Error(`account.move,${move_id} was not found or is not readable`);
       let purchaseAttachments: Record<string, unknown> | undefined;
-      const warnings = documentLinks.warning ? [documentLinks.warning] : [];
+      if (documentLinks.warning) warnings.push(documentLinks.warning);
       if (["in_invoice", "in_refund"].includes(String(move.move_type)) &&
           context.availablePublicMethods?.get("account.move")?.has("get_purchase_attachment_context")) {
         try {
@@ -527,8 +524,9 @@ export function registerSemanticCapabilities(registry: CapabilityRegistry, clien
     output: ContextOutputSchema,
     async handler({ order_id, context: requestedContext }, context, signal) {
       const common = rpcContext(requestedContext, context);
+      const warnings: string[] = [];
       const [orders, lines, payments, fulfilments, accountingLinks, sources] = await Promise.all([
-        client.call<unknown[]>(context, "b2c.order", "read", {
+        readCuratedFields<unknown[]>(client, context, "b2c.order", "read", {
           ids: [order_id],
           fields: [
             "display_name", "canonical_key", "company_id", "channel_id", "source_provider", "origin", "external_order_id",
@@ -539,26 +537,27 @@ export function registerSemanticCapabilities(registry: CapabilityRegistry, clien
             "fulfilment_link_state", "document_link_state", "sale_order_id", "supporting_attachment_id", "company_id"
           ],
           context: common
-        }, { signal }),
-        client.call<unknown[]>(context, "b2c.order.line", "search_read", {
+        }, warnings, signal),
+        readCuratedFields<unknown[]>(client, context, "b2c.order.line", "search_read", {
           domain: [["order_id", "=", order_id]], fields: ["line_key", "original_sku", "original_name", "quantity", "unit_price", "revenue_amount", "product_id", "alias_id", "mapping_state", "amount_completeness"], order: "sequence asc, id asc", limit: 100, context: common
-        }, { signal }),
-        client.call<unknown[]>(context, "b2c.payment.event", "search_read", {
+        }, warnings, signal),
+        readCuratedFields<unknown[]>(client, context, "b2c.payment.event", "search_read", {
           domain: [["order_id", "=", order_id]], fields: ["display_name", "event_type", "event_date", "amount", "currency_id", "mapping_state", "accounting_link_state", "evidence_id"], order: "event_date asc, id asc", limit: 100, context: common
-        }, { signal }),
-        client.call<unknown[]>(context, "b2c.fulfilment.event", "search_read", {
+        }, warnings, signal),
+        readCuratedFields<unknown[]>(client, context, "b2c.fulfilment.event", "search_read", {
           domain: [["order_id", "=", order_id]], fields: ["display_name", "event_date", "state", "fulfilment_mode", "cogs_amount", "company_cogs_amount", "completeness_state", "review_state", "order_link_state", "accounting_link_state", "stock_picking_id", "stock_move_id", "purchase_order_id", "evidence_id"], order: "event_date asc, id asc", limit: 100, context: common
-        }, { signal }),
-        client.call<unknown[]>(context, "b2c.accounting.link", "search_read", {
+        }, warnings, signal),
+        readCuratedFields<unknown[]>(client, context, "b2c.accounting.link", "search_read", {
           domain: [["order_id", "=", order_id]], fields: ["display_name", "link_type", "link_state", "account_move_id", "account_move_line_id", "account_payment_id", "bank_statement_line_id", "payment_transaction_id", "sale_order_id", "stock_picking_id", "stock_move_id", "session_id"], order: "id asc", limit: 100, context: common
-        }, { signal }),
-        client.call<unknown[]>(context, "b2c.order.source", "search_read", {
+        }, warnings, signal),
+        readCuratedFields<unknown[]>(client, context, "b2c.order.source", "search_read", {
           domain: [["order_id", "=", order_id]], fields: ["source_provider", "source_record_key", "external_order_id", "external_transaction_id", "external_fulfilment_id", "source_precedence", "is_primary", "completeness_state", "evidence_id"], order: "source_precedence desc, id asc", limit: 100, context: common
-        }, { signal })
+        }, warnings, signal)
       ]);
       const order = orders[0] as Record<string, unknown> | undefined;
       if (!order) throw new Error(`b2c.order,${order_id} was not found or is not readable`);
-      return { data: { context: { order: { ...order, _ref: ref(context, "b2c.order", order_id, order.display_name) }, lines, payment_events: payments, fulfilment_events: fulfilments, accounting_links: accountingLinks, sources } } };
+      return { data: { context: { order: { ...order, _ref: ref(context, "b2c.order", order_id, order.display_name) }, lines, payment_events: payments, fulfilment_events: fulfilments, accounting_links: accountingLinks, sources } },
+        ...(warnings.length ? { warnings } : {}) };
     }
   }));
 }

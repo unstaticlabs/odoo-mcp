@@ -40,6 +40,12 @@ export function loadCompatibility(root = process.cwd()) {
     const source = readFileSync(resolve(root, "src/capabilities", name), "utf8");
     const calls = /client\.call(?:<[\s\S]*?>)?\(\s*context\s*,\s*"([^"]+)"\s*,\s*"([^"]+)"/g;
     for (const match of source.matchAll(calls)) sourceActions.add(`${match[1]}.${match[2]}`);
+    // readCuratedFields performs that read and, when a field is absent, one fields_get on the same model.
+    const curated = /readCuratedFields(?:<[\s\S]*?>)?\(\s*client\s*,\s*context\s*,\s*"([^"]+)"\s*,\s*"([^"]+)"/g;
+    for (const match of source.matchAll(curated)) {
+      sourceActions.add(`${match[1]}.${match[2]}`);
+      sourceActions.add(`${match[1]}.fields_get`);
+    }
     for (const match of source.matchAll(/requiredModules:\s*\[([^\]]*)\]/g)) {
       for (const module of match[1].matchAll(/"([^"]+)"/g)) sourceModules.add(module[1]);
     }
