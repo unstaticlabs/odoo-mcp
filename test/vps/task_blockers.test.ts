@@ -17,8 +17,11 @@ async function taskContext(task: Record<string, unknown>, dependencies: unknown[
     fetcherUrls.push(url.split("/").pop() ?? "");
     if (url.endsWith("/project.task/fields_get")) {
       expect(body.context.allowed_company_ids).toEqual([3]);
-      expect(body.allfields).toEqual(["usl_waiting_reason", "usl_waiting_partner_id"]);
-      return Response.json(Object.fromEntries(availableWaiting.map(field => [field, { type: field === "usl_waiting_reason" ? "char" : "many2one" }])));
+      // The general helper asks about every field the read requested; only the Waiting ones may be absent.
+      expect(body.allfields).toEqual(expect.arrayContaining(["usl_waiting_reason", "usl_waiting_partner_id", "state"]));
+      return Response.json(Object.fromEntries(body.allfields
+        .filter((field: string) => !field.startsWith("usl_waiting_") || availableWaiting.includes(field))
+        .map((field: string) => [field, { type: "char" }])));
     }
     if (url.endsWith("/project.task/read")) {
       expect(body.ids).toEqual([42]);
@@ -46,7 +49,7 @@ async function taskContext(task: Record<string, unknown>, dependencies: unknown[
   try {
     const result = await client.callTool({ name: "projects_get_task_context", arguments: { task_id: 42, context: { allowed_company_ids: [3] } } });
     if (result.isError) throw new Error(JSON.stringify(result.content));
-    return result.structuredContent as { data: { context: { task: Record<string, unknown>; dependencies: Record<string, unknown> } } };
+    return result.structuredContent as { warnings: string[]; data: { context: { task: Record<string, unknown>; dependencies: Record<string, unknown> } } };
   } finally {
     await client.close(); await server.close();
   }
@@ -129,6 +132,7 @@ describe("task blocker explanations", () => {
     expect(result.data.context.task).not.toHaveProperty("usl_waiting_reason");
     expect(result.data.context.dependencies).toMatchObject({ complete: true, waiting_reason: "open_dependencies",
       open_blockers: [{ id: 7 }] });
+    expect(result.warnings).toEqual([expect.stringContaining("'usl_waiting_reason', 'usl_waiting_partner_id' on project.task")]);
   });
 
   it("keeps the external reason when the server exposes it without the optional contact", async () => {
@@ -137,16 +141,22 @@ describe("task blocker explanations", () => {
     expect(result.data.context.task.usl_waiting_reason).toBe("[QA] Sound check");
     expect(result.data.context.task).not.toHaveProperty("usl_waiting_partner_id");
     expect(result.data.context.dependencies.waiting_reason).toBe("external_reason");
+    expect(result.warnings).toEqual([expect.stringContaining("field 'usl_waiting_partner_id' on project.task")]);
   });
 
   it.each([
     ["denied reads", 403, "Access to this task is denied"],
     ["field visibility denials", 403, "Invalid field 'usl_waiting_reason' on 'project.task'"],
-    ["missing core fields", 500, "Invalid field 'state' on 'project.task'"],
     ["errors from another model", 500, "Invalid field 'usl_waiting_reason' on 'res.partner'"],
   ])("preserves %s", async (_case, status, message) => {
     await expect(taskContext({}, [], [], { status: Number(status), message: String(message) })).rejects.toThrow(String(message));
     expect(fetcherUrls).not.toContain("fields_get");
+  });
+
+  it("preserves the error for a missing core field, whatever fields_get answers", async () => {
+    const message = "Invalid field 'state' on 'project.task'";
+    await expect(taskContext({}, [], [], { status: 500, message })).rejects.toThrow(message);
+    expect(fetcherUrls.filter(method => method === "read")).toHaveLength(1);
   });
 
   it("returns the original read error when Odoo still declares the rejected field", async () => {
