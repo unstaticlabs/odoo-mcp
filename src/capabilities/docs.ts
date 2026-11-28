@@ -21,13 +21,14 @@ export function registerDocsCapability(registry: CapabilityRegistry, client: Odo
     // Module discovery optimizes visibility; Odoo still authorizes each call.
     input: z.object({
       query: z.string().trim().min(1).max(1000).describe("Question or keywords to find in the user guide."),
-      lang: z.string().min(2).max(16).optional().describe("Optional guide language, such as en or fr."),
+      lang: z.string().min(2).max(16).optional().describe("Filter by fr, en or a locale like fr_FR or en-US."),
       limit: z.number().int().min(1).max(50).default(10)
     }).strict(),
     output: z.object({ pages: z.array(GuidePageSchema) }).strict(),
     async handler(input, context, signal) {
+      const lang = input.lang?.match(/^(en|fr)(?:[-_](?:[a-z]{2}|\d{3}))?$/i)?.[1]?.toLowerCase() ?? input.lang;
       const pages = await client.call<unknown>(context, "usl.docs.guide", "search_pages", {
-        ...input, context: attributedContext({}, context.correlationId)
+        ...input, lang, context: attributedContext({}, context.correlationId)
       }, { signal });
       return { data: { pages: z.array(GuidePageSchema).parse(pages).map(page => ({
         ...page, url: new URL(page.url, context.principal.publicOrigin).href

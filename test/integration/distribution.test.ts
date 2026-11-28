@@ -101,6 +101,26 @@ describe.skipIf(!live)("live USL Odoo Distribution", () => {
     } });
   }, 60_000);
 
+  it("returns the same native guide pages for short languages and locale aliases", async () => {
+    const client = await connected("default");
+    for (const { query, language, aliases } of [
+      { query: "dépenses", language: "fr", aliases: ["fr_FR", "fr-FR"] },
+      { query: "expense", language: "en", aliases: ["en_US", "en-US"] }
+    ]) {
+      const search = async (lang: string) => {
+        const result = await client.callTool({ name: "docs_search", arguments: { query, lang, limit: 3 } });
+        expect(result.isError).not.toBe(true);
+        return (result.structuredContent as { data: { pages: Array<{ lang: string }> } }).data.pages;
+      };
+      const pages = await search(language);
+      expect(pages.length).toBeGreaterThan(0);
+      expect(pages.every(page => page.lang === language)).toBe(true);
+      for (const alias of aliases) {
+        expect(await search(alias)).toEqual(pages);
+      }
+    }
+  }, 60_000);
+
   it("keeps the public-method substrate functional as a one-shot advanced tool", async () => {
     const client = await connected("advanced");
     const result = await client.callTool({
