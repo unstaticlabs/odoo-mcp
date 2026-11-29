@@ -71,17 +71,38 @@ function cookieValue(request: Request, name: string): string | null {
   return null;
 }
 
-export function oauthClientLabel(clientId: string | null, registeredName: string | null): string {
-  let label = registeredName ?? "";
-  if (!label && clientId) {
-    try {
-      label = new URL(clientId).hostname;
-    } catch {
-      label = clientId;
-    }
+function hostOf(value: string | null): string | null {
+  if (!value) return null;
+  try {
+    return new URL(value).hostname || null;
+  } catch {
+    return null;
   }
-  label = label.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
-  return label || "MCP client";
+}
+
+function cleanLabel(value: string): string {
+  return value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * The name Odoo shows for the client. A registered name is asserted by the
+ * client itself, so it is always followed by the host that the client
+ * identifies with (its client_id URL, or else its redirect URI). A client then
+ * cannot appear as just "Claude".
+ */
+export function oauthClientLabel(
+  clientId: string | null,
+  registeredName: string | null,
+  redirectUri: string | null = null
+): string {
+  const name = cleanLabel(registeredName ?? "");
+  const host = hostOf(clientId) ?? hostOf(redirectUri);
+  if (name && host && name !== host) {
+    const suffix = ` (${host})`;
+    return `${name.slice(0, Math.max(0, 80 - suffix.length)).trim()}${suffix}`.slice(0, 80);
+  }
+  const label = name || host || cleanLabel(clientId ?? "");
+  return label.slice(0, 80).trim() || "MCP client";
 }
 
 export interface OAuthService {
@@ -327,7 +348,8 @@ export function createOAuthService(
         existing && HANDOFF_TOKEN_PATTERN.test(existing) ? existing : undefined
       );
     } catch {
-      return messagePage(503, "Try again in a moment", "<p>Too many connections wait for Odoo now.</p>", { "Retry-After": "60" });
+      // Too many handoffs wait: the manual form still works.
+      return null;
     }
     const clientId = parameters.get("client_id");
     const destination = new URL(ODOO_CONNECT_PATH, handoff.publicOrigin);
@@ -336,7 +358,11 @@ export function createOAuthService(
     destination.searchParams.set("return_url", `${config.publicOrigin}/oauth/enroll/callback`);
     destination.searchParams.set(
       "client_name",
-      oauthClientLabel(clientId, clientId ? vault.clientDisplayName(clientId) : null)
+      oauthClientLabel(
+        clientId,
+        clientId ? vault.clientDisplayName(clientId) : null,
+        parameters.get("redirect_uri")
+      )
     );
     emitEvent("auth.enrollment.handoff", { target_id: handoff.targetId, status: "started" });
     return new Response(null, {
@@ -373,6 +399,39 @@ export function createOAuthService(
     const parsed = HandoffTokenSchema.safeParse(await response.json().catch(() => null));
     if (!parsed.success) throw new HandoffExchangeError(response.status);
     return parsed.data.api_key;
+  }
+
+  /**
+   * Odoo already showed the client and the Agent, so a second consent page
+   * adds a click and no information. Accept consent here, with the session
+   * that was just established, and return the client's redirect URI. Return
+   * null when anything is off; the browser then lands on the consent page.
+   */
+  async function acceptConsent(location: string, setCookies: string[], source: Request): Promise<string | null> {
+    try {
+      const continuation = new URL(location, config.publicOrigin);
+      if (continuation.origin !== new URL(config.publicOrigin).origin || continuation.pathname !== "/oauth/consent") {
+        return null;
+      }
+      const cookie = setCookies.map((value) => value.split(";")[0]!.trim()).filter(Boolean).join("; ");
+      if (!cookie) return null;
+      const auth = await initializedAuth;
+      const headers = credentialEndpointHeaders(config.publicOrigin, source);
+      headers.set("Cookie", cookie);
+      const response = await auth.handler(new Request(`${config.publicOrigin}/api/auth/oauth2/consent`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ accept: true, oauth_query: continuation.search.slice(1) }),
+        signal: source.signal
+      }));
+      if (!response.ok) return null;
+      const next = redirectFromAuthPayload(await response.json().catch(() => null));
+      if (!next) return null;
+      const destination = new URL(next, config.publicOrigin);
+      return destination.pathname === "/oauth/consent" && destination.origin === continuation.origin ? null : next;
+    } catch {
+      return null;
+    }
   }
 
   async function handoffCallback(request: Request, url: URL): Promise<Response> {
@@ -418,9 +477,13 @@ export function createOAuthService(
       if (!location) {
         return messagePage(502, "Connection failed", `<p>The authorization flow did not continue.</p>${choices}`);
       }
-      const headers = new Headers({ Location: location, "Cache-Control": "no-store" });
+      const setCookies = response.headers.getSetCookie();
+      const headers = new Headers({
+        Location: await acceptConsent(location, setCookies, request) ?? location,
+        "Cache-Control": "no-store"
+      });
       // Better Auth signs the user in through these cookies.
-      for (const cookie of response.headers.getSetCookie()) headers.append("Set-Cookie", cookie);
+      for (const cookie of setCookies) headers.append("Set-Cookie", cookie);
       return new Response(null, { status: 302, headers });
     } catch (error) {
       emitEvent("auth.enrollment.completed", {

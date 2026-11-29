@@ -124,7 +124,7 @@ describe("Odoo enrollment handoff", () => {
 
     expect(`${odoo.origin}${odoo.pathname}`).toBe("https://odoo.example/usl/agent-access/connect");
     expect(odoo.searchParams.get("return_url")).toBe(`${ORIGIN}/oauth/enroll/callback`);
-    expect(odoo.searchParams.get("client_name")).toBe("Synthetic Hub");
+    expect(odoo.searchParams.get("client_name")).toBe("Synthetic Hub (client.example)");
     expect(odoo.searchParams.get("state")).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(odoo.searchParams.get("code_challenge")).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect([...odoo.searchParams.keys()].sort()).toEqual(["client_name", "code_challenge", "return_url", "state"]);
@@ -141,7 +141,13 @@ describe("Odoo enrollment handoff", () => {
 
     expect(response.status).toBe(302);
     const location = response.headers.get("Location")!;
-    expect(new URL(location, ORIGIN).pathname).toMatch(/^\/oauth\/consent$|^\/callback$/);
+    // Odoo already named the client and the Agent, so there is no second
+    // consent screen: the browser goes straight back to the client.
+    const destination = new URL(location, ORIGIN);
+    expect(`${destination.origin}${destination.pathname}`).toBe("https://client.example/callback");
+    expect(destination.pathname).not.toBe("/oauth/consent");
+    expect(destination.searchParams.get("code")).toBeTruthy();
+    expect(destination.searchParams.get("state")).toBe("client-state");
     expect(response.headers.getSetCookie().join("\n")).toContain("session_token");
     // The key travels only in the server-to-server response.
     expect(location).not.toContain(AGENT_KEY);
@@ -260,6 +266,21 @@ describe("Odoo enrollment handoff", () => {
     expect(service.vault.database.prepare("SELECT count(*) AS count FROM odoo_enrollment_handoff").get()).toEqual({ count: 0 });
   });
 
+  it("shows the manual form instead of an error when too many handoffs are pending", async () => {
+    const { service } = await handoffService(vi.fn<typeof fetch>());
+    const insert = service.vault.database.prepare(`INSERT INTO odoo_enrollment_handoff
+      (state_hash, binding_hash, encrypted_code_verifier, oauth_query, expires_at) VALUES (?, ?, 'x', 'q', ?)`);
+    const expires = Math.floor(Date.now() / 1000) + 600;
+    service.vault.database.transaction(() => {
+      for (let index = 0; index < 10_000; index += 1) insert.run(`s${index}`, `b${index}`, expires);
+    })();
+
+    const response = await service.enrollmentFetch(new Request(await signedEnrollmentUrl(service)));
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('name="apiKey"');
+  });
+
   it("keeps the manual form as the default when the handoff is not enabled", async () => {
     const { service } = await handoffService(vi.fn<typeof fetch>(), { MCP_OAUTH_ODOO_HANDOFF: "false" });
     const response = await service.enrollmentFetch(new Request(await signedEnrollmentUrl(service)));
@@ -325,7 +346,12 @@ describe("Odoo enrollment handoff configuration", () => {
   });
 
   it("names the client from its registration, then from its identifier", () => {
-    expect(oauthClientLabel("https://hub.example/client.json", "  Hub\u0000 Name ")).toBe("Hub Name");
+    expect(oauthClientLabel("https://hub.example/client.json", "  Hub\u0000 Name ")).toBe("Hub Name (hub.example)");
+    // A dynamically registered client has no URL identifier: use its redirect host.
+    expect(oauthClientLabel("opaque-id", "Claude", "https://evil.example/cb")).toBe("Claude (evil.example)");
+    expect(oauthClientLabel("opaque-id", "Claude", null)).toBe("Claude");
+    expect(oauthClientLabel("https://hub.example/c.json", "x".repeat(200))).toHaveLength(80);
+    expect(oauthClientLabel("https://hub.example/c.json", "x".repeat(200)).endsWith(" (hub.example)")).toBe(true);
     expect(oauthClientLabel("https://hub.example/client.json", null)).toBe("hub.example");
     expect(oauthClientLabel("local-client", null)).toBe("local-client");
     expect(oauthClientLabel(null, null)).toBe("MCP client");

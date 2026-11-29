@@ -86,9 +86,13 @@ page in Odoo. The setting needs exactly one configured Odoo target with exactly
 one database, and an Odoo release whose `usl_access_control` module serves
 `/usl/agent-access/connect` and `/usl/agent-access/token`. In the Odoo
 distribution, set `ODOO_MCP_OAUTH_ODOO_HANDOFF=true` and set
-`ODOO_MCP_PUBLIC_ORIGIN` to this MCP server's public origin. Compose passes
-the switch to both services. Odoo uses the fixed `/oauth/enroll/callback`
-path on that origin. With the switch off, the client uses manual enrollment.
+`ODOO_MCP_PUBLIC_ORIGIN` to this MCP server's public origin. The Odoo repository's
+local compose passes the switch to both services; a GitOps stack sets it
+separately: `USL_MCP_OAUTH_ODOO_HANDOFF` and `USL_MCP_PUBLIC_ORIGIN` on the Odoo
+service, `MCP_OAUTH_ODOO_HANDOFF` on the MCP service. Turn Odoo on first and the
+MCP last. Odoo uses the fixed `/oauth/enroll/callback` path on that origin. With
+the switch off, the client uses manual enrollment. When too many handoffs wait
+at once, `/oauth/enroll` shows the manual form instead of an error.
 
 1. `/oauth/enroll` checks the signature of the authorization query. It stores
    a pending handoff and redirects the browser to Odoo with a `state`, an S256
@@ -99,8 +103,16 @@ path on that origin. With the switch off, the client uses manual enrollment.
 4. The MCP sends the code and its `code_verifier` to Odoo on the internal
    origin. Odoo creates the Agent credential at this moment and returns the
    key in the response body.
-5. The MCP validates the key, encrypts it in the vault, and continues the
-   authorization-code flow. These are steps 3 to 7 of the list above.
+5. The MCP validates the key, encrypts it in the vault, and signs the internal
+   user in. Odoo already showed the client and the Agent, so the MCP accepts
+   consent on the server and redirects the browser straight to the client's
+   `redirect_uri`, without a second "Authorize Odoo MCP" page. If that step
+   fails, the browser lands on the consent page instead. The manual form keeps
+   the consent page. These are steps 3 to 7 of the list above.
+
+The name that Odoo shows for the client is the registered name followed by the
+client's host, for example `Name (host)`, because a client chooses its own
+name.
 
 The API key does not go through the browser, a URL, or a log. No shared secret
 exists between the two services: the code is useless without the verifier, and
