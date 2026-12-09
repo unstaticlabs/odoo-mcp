@@ -35,7 +35,7 @@ import { SERVER_VERSION } from "../version.js";
  * hiding existing tools or fields. Project card maintenance and guide search are
  * both available by default; the measured cost is recorded in the catalogue.
  */
-export const DEFAULT_PROFILE_SCHEMA_TOKEN_BUDGET = 21_000;
+export const DEFAULT_PROFILE_SCHEMA_TOKEN_BUDGET = 21_100;
 export const DEFAULT_PROFILE_TOOL_BUDGET = 36;
 
 export type CapabilityLayer = "generic" | "semantic" | "business_action";
