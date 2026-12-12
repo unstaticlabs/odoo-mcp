@@ -590,6 +590,18 @@ describe("canonical capability registry", () => {
     const semantic = tools.tools.find((tool) => tool.name === "projects_get_task_context");
     expect(semantic?._meta).toMatchObject({ "odoo/toolsets": expect.arrayContaining(["projects"]) });
     expect(semantic?._meta).not.toHaveProperty("defer_loading");
+    for (const name of ["projects_get_task_context", "accounting_get_invoice_context", "contacts_get_partner_context"]) {
+      const tool = tools.tools.find((item) => item.name === name);
+      expect(tool?.inputSchema.properties?.activity_limit).toMatchObject({ type: "integer", minimum: 1, maximum: 50, default: 20 });
+      expect(tool?.outputSchema?.properties?.data).toMatchObject({
+        properties: { context: {
+          properties: { activities_truncated: { type: "boolean" } },
+          ...(name === "accounting_get_invoice_context"
+            ? { dependentRequired: { activities: ["activities_truncated"] } }
+            : { required: expect.arrayContaining(["activities_truncated"]) })
+        } }
+      });
+    }
     const method = tools.tools.find((tool) => tool.name === "odoo_call_method");
     expect(method).toMatchObject({
       inputSchema: {

@@ -14,7 +14,9 @@ import { readCuratedFields } from "./field_compat.js";
 import { propertySummaries, sourcesReferences } from "./project_cards.js";
 import { CapabilityRegistry, defineCapability } from "./registry.js";
 
-const RecordSchema = z.record(z.string(), z.unknown());
+// JSON object keys are already strings. Keep Zod's record validation, but omit
+// the redundant propertyNames constraint from every advertised record schema.
+const RecordSchema = z.record(z.string(), z.unknown()).meta({ propertyNames: undefined });
 const RecordsSchema = z.array(RecordSchema);
 const ContextOutputSchema = z.object({ context: RecordSchema }).strict();
 const ActionOutputSchema = z.object({
@@ -31,6 +33,22 @@ const RecordReferenceSchema = z.object({
   display_name: z.string(),
   url: z.string().url()
 }).strict();
+const ActivityContextSchema = z.looseObject({ activities_truncated: z.boolean() });
+export const ActivityContextOutputSchema = z.strictObject({ context: ActivityContextSchema });
+const CompanyChangeContextSchema = z.strictObject({
+  company_change: RecordSchema,
+  invoice_ref: RecordReferenceSchema
+});
+// Only the separate company-change snapshot omits the activity read and its flag.
+// Publish the conditional requirement too, since refinements alone are local to Zod.
+export const InvoiceContextOutputSchema = z.strictObject({
+  context: ActivityContextSchema.partial().refine(
+    (context) => "company_change" in context
+      ? CompanyChangeContextSchema.safeParse(context).success
+      : context.activities_truncated !== undefined,
+    "Expected an activity truncation flag or a company-change snapshot"
+  ).meta({ dependentRequired: { activities: ["activities_truncated"] } })
+});
 const DocumentVersionInputSchema = PositiveIdSchema.optional().describe(
   "Use versions[].id from documents_get_context. Omit to use the current version."
 );
@@ -103,13 +121,16 @@ async function recordActivities(
   warnings: string[],
   signal: AbortSignal
 ) {
-  return readCuratedFields<Record<string, unknown>[]>(client, context, "mail.activity", "search_read", {
+  // Ask for one row more than the limit: that extra row is the proof that the
+  // list was cut, and it is never returned.
+  const rows = await readCuratedFields<Record<string, unknown>[]>(client, context, "mail.activity", "search_read", {
     domain: [["res_model", "=", model], ["res_id", "=", id]],
     fields: ["display_name", "activity_type_id", "summary", "note", "date_deadline", "user_id", "state"],
     order: "date_deadline asc, id asc",
-    limit,
+    limit: limit + 1,
     context: rpcContext(requestedContext, context)
   }, warnings, signal);
+  return { records: rows.slice(0, limit), truncated: rows.length > limit };
 }
 
 const VOICE_MODULE = "usl_voice";
@@ -195,7 +216,7 @@ export function registerSemanticCapabilities(registry: CapabilityRegistry, clien
       activity_limit: z.number().int().min(1).max(50).default(20),
       context: OdooContextSchema
     }).strict(),
-    output: ContextOutputSchema,
+    output: ActivityContextOutputSchema,
     async handler({ partner_id, activity_limit, context: requestedContext }, context, signal) {
       const common = rpcContext(requestedContext, context);
       const warnings: string[] = [];
@@ -230,7 +251,8 @@ export function registerSemanticCapabilities(registry: CapabilityRegistry, clien
           context: {
             partner: { ...partner, _ref: ref(context, "res.partner", partner_id, partner.display_name) },
             immediate_relations: relations,
-            activities
+            activities: activities.records,
+            activities_truncated: activities.truncated
           }
         },
         ...(warnings.length ? { warnings } : {})
@@ -264,11 +286,12 @@ export function registerSemanticCapabilities(registry: CapabilityRegistry, clien
       limit: z.number().int().min(1).max(100).default(20),
       context: OdooContextSchema
     }).strict(),
-    output: z.object({ record: z.object({ model: z.string(), id: z.number(), url: z.string() }).strict(), activities: RecordsSchema }).strict(),
+    output: z.object({ record: z.object({ model: z.string(), id: z.number(), url: z.string() }).strict(), activities: RecordsSchema, activities_truncated: z.boolean() }).strict(),
     async handler({ model, id, limit, context: requestedContext }, context, signal) {
       const warnings: string[] = [];
       const activities = await recordActivities(client, context, model, id, limit, requestedContext, warnings, signal);
-      return { data: { record: { model, id, url: `${context.principal.publicOrigin}/odoo/${model}/${id}` }, activities },
+      return { data: { record: { model, id, url: `${context.principal.publicOrigin}/odoo/${model}/${id}` },
+          activities: activities.records, activities_truncated: activities.truncated },
         ...(warnings.length ? { warnings } : {}) };
     }
   }));
@@ -278,7 +301,7 @@ export function registerSemanticCapabilities(registry: CapabilityRegistry, clien
     name: "projects_get_task_context",
     title: "Get Project Task Context",
     description:
-      "Read one project task with assignments, stage, state, link (github_url), task properties with labels (Sources parsed into sources), dependencies and readable open blockers, the external waiting reason (usl_waiting_reason, usl_waiting_partner_id), immediate hierarchy, recent chatter, activities, and document links. Waiting is normally dependency-derived; incomplete dependency details and manual Waiting are identified explicitly. Use generic traversal for other fields.",
+      "Read one project task with assignments, stage, state, link (github_url), task properties with labels (Sources parsed into sources), dependencies and readable open blockers, the external waiting reason (usl_waiting_reason, usl_waiting_partner_id), immediate hierarchy, recent chatter, activities (own activity_limit; activities_truncated flags a cut list), and document links. Waiting is normally dependency-derived; incomplete dependency details and manual Waiting are identified explicitly. Use generic traversal for other fields.",
     layer: "semantic",
     toolsets: ["projects", "activities", "documents"],
     profiles: ["projects"],
@@ -297,15 +320,16 @@ export function registerSemanticCapabilities(registry: CapabilityRegistry, clien
     input: z.object({
       task_id: PositiveIdSchema,
       chatter_limit: z.number().int().min(1).max(50).default(10),
+      activity_limit: z.number().int().min(1).max(50).default(20),
       context: OdooContextSchema
     }).strict(),
-    output: ContextOutputSchema,
-    async handler({ task_id, chatter_limit, context: requestedContext }, context, signal) {
+    output: ActivityContextOutputSchema,
+    async handler({ task_id, chatter_limit, activity_limit, context: requestedContext }, context, signal) {
       const common = rpcContext(requestedContext, context);
       const warnings: string[] = [];
       const [rows, activities, messages, documentLinks] = await Promise.all([
         readTaskContext(client, context, task_id, common, warnings, signal),
-        recordActivities(client, context, "project.task", task_id, chatter_limit, requestedContext, warnings, signal),
+        recordActivities(client, context, "project.task", task_id, activity_limit, requestedContext, warnings, signal),
         recordMessages(client, context, "project.task", task_id, chatter_limit, requestedContext, warnings, signal),
         optionalDocumentLinks(client, context, "project.task", task_id, common, signal)
       ]);
@@ -344,7 +368,8 @@ export function registerSemanticCapabilities(registry: CapabilityRegistry, clien
             _ref: ref(context, "project.task", task_id, task.display_name) },
           dependencies: { enabled, complete, total_count: totalCount, closed_count: closedCount,
             waiting_reason: waitingReason, open_blockers: openBlockers },
-          activities, messages, document_links: documentLinks.records } },
+          activities: activities.records, activities_truncated: activities.truncated,
+          messages, document_links: documentLinks.records } },
         ...(documentLinks.warning || warnings.length ? { warnings: [...warnings, ...(documentLinks.warning ? [documentLinks.warning] : [])] } : {})
       };
     }
@@ -355,7 +380,7 @@ export function registerSemanticCapabilities(registry: CapabilityRegistry, clien
     name: "accounting_get_invoice_context",
     title: "Get Invoice Context",
     description:
-      "Read one invoice or vendor bill with lines, payment state, activities, recent chatter, and archived-document links. Relevant bills include purchase_attachments and native review/separate-draft actions. Page truncated results via odoo_call_method: model account.move, method get_purchase_attachment_context, bill ids, kwargs {offset:next_offset,limit:50} (limit 1–100). Opt into company_change with an explicit target for one native paged snapshot of financial relations, origins, evidence and native-compatible choices. Each page is a separate snapshot; no mappings or changes are applied. To move a draft bill to another company, use accounting_change_bill_company (account.move.change_bill_company): preview first, then confirm with the preview_id.",
+      "Read one invoice or vendor bill with lines, payment state, activities (activity_limit; activities_truncated flags a cut list), recent chatter, and archived-document links. Relevant bills include purchase_attachments and native review/separate-draft actions. Page truncated results via odoo_call_method: model account.move, method get_purchase_attachment_context, bill ids, kwargs {offset:next_offset,limit:50} (limit 1–100). Opt into company_change with an explicit target for one native paged snapshot of financial relations, origins, evidence and native-compatible choices. Each page is a separate snapshot; no mappings or changes are applied. To move a draft bill to another company, use accounting_change_bill_company (account.move.change_bill_company): preview first, then confirm with the preview_id.",
     layer: "semantic",
     toolsets: ["accounting", "activities", "documents"],
     profiles: ["accounting"],
@@ -375,6 +400,7 @@ export function registerSemanticCapabilities(registry: CapabilityRegistry, clien
     input: z.object({
       move_id: PositiveIdSchema,
       chatter_limit: z.number().int().min(1).max(50).default(10),
+      activity_limit: z.number().int().min(1).max(50).default(20),
       company_change: z.object({
         target_company_id: PositiveIdSchema,
         offset: z.number().int().min(0).max(1_000_000).default(0),
@@ -382,8 +408,8 @@ export function registerSemanticCapabilities(registry: CapabilityRegistry, clien
       }).strict().optional(),
       context: OdooContextSchema
     }).strict(),
-    output: ContextOutputSchema,
-    async handler({ move_id, chatter_limit, company_change, context: requestedContext }, context, signal) {
+    output: InvoiceContextOutputSchema,
+    async handler({ move_id, chatter_limit, activity_limit, company_change, context: requestedContext }, context, signal) {
       const common = rpcContext(requestedContext, context);
       if (company_change) {
         const snapshot = await client.call<Record<string, unknown>>(context, "account.move", "get_company_change_context", {
@@ -413,7 +439,7 @@ export function registerSemanticCapabilities(registry: CapabilityRegistry, clien
           limit: 100,
           context: common
         }, warnings, signal),
-        recordActivities(client, context, "account.move", move_id, chatter_limit, requestedContext, warnings, signal),
+        recordActivities(client, context, "account.move", move_id, activity_limit, requestedContext, warnings, signal),
         recordMessages(client, context, "account.move", move_id, chatter_limit, requestedContext, warnings, signal),
         optionalDocumentLinks(client, context, "account.move", move_id, common, signal)
       ]);
@@ -434,7 +460,7 @@ export function registerSemanticCapabilities(registry: CapabilityRegistry, clien
         }
       }
       return {
-        data: { context: { invoice: { ...move, _ref: ref(context, "account.move", move_id, move.display_name) }, lines, activities, messages, document_links: documentLinks.records,
+        data: { context: { invoice: { ...move, _ref: ref(context, "account.move", move_id, move.display_name) }, lines, activities: activities.records, activities_truncated: activities.truncated, messages, document_links: documentLinks.records,
           ...(purchaseAttachments ? { purchase_attachments: purchaseAttachments } : {}) } },
         ...(warnings.length ? { warnings } : {})
       };

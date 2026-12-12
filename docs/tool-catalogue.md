@@ -11,8 +11,8 @@ refer here instead of repeating them.
 | --- | ---: |
 | Tools on `/mcp` with every feature available | 36 |
 | Tools on `/mcp` without document materialization | 34 |
-| Estimated input/output schema tokens on `/mcp` | 20,940 |
-| Budget enforced by `/readyz` (`DEFAULT_PROFILE_SCHEMA_TOKEN_BUDGET`) | 21,000 |
+| Estimated input/output schema tokens on `/mcp` | 21,059 |
+| Budget enforced by `/readyz` (`DEFAULT_PROFILE_SCHEMA_TOKEN_BUDGET`) | 21,100 |
 
 Odoo module, method, and access availability can lower the counts further.
 Schema estimates are not measured model usage. Update this table, and only this
@@ -62,6 +62,14 @@ Use `odoo_call_method` when a legitimate public Distribution method has no MCP s
 Use `docs_search` for guidance before inventing a workflow. It reads the running release’s guide through `usl.docs.guide.search_pages`; generic `odoo_call_method` access remains available for full page steps and screenshot references via `read_page`. Use `fr` or `en` to filter by language. Regional locales such as `fr_FR` and `en-US` find the same guides. Omit the language to search all translations. Abstract guide access is authorized by Odoo, without requiring CRUD metadata.
 
 Current context helpers cover partners, record activities, project tasks, invoices, individual expenses, expense batches, Home attention, B2C orders, the rebuilt Accounting overview/reports, and the USL document archive. They return bounded high-signal context and warnings when optional linked context cannot be read.
+
+Task, invoice and contact contexts accept `activity_limit` (1–50, default 20).
+On tasks and invoices, `chatter_limit` (1–50, default 10) controls messages independently.
+The dedicated `activities_list_for_record` tool accepts `limit` (1–100, default 20).
+Every returned activity list includes a sibling boolean `activities_truncated`.
+It is true only when more activities are visible in the requested Odoo context than were returned.
+An empty list and an exact fit both yield false. The separate invoice `company_change` snapshot
+omits both the list and the flag.
 
 The connector and Odoo are released independently. When a context helper's own field list names a field this Odoo release does not have yet, the helper reads again once without it, asks native `fields_get` once, and returns a warning naming the model and field in `warnings`; the record simply lacks that field. Any other error, and every field a caller names in a generic tool (`odoo_read_records`, `odoo_search_records`, `odoo_aggregate_records`, `odoo_call_method`), reaches the caller unchanged.
 

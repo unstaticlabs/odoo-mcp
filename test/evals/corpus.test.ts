@@ -1,5 +1,7 @@
+import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { createCapabilityRegistry } from "../../src/capabilities/index.js";
+import { DEFAULT_PROFILE_SCHEMA_TOKEN_BUDGET } from "../../src/capabilities/registry.js";
 import {
   loadChatGptGoldenPrompts,
   loadEvalCorpus,
@@ -84,6 +86,15 @@ describe("agent-interface evaluation corpus", () => {
         for (const name of prompt.expected.hidden_tools) expect(names, prompt.id).not.toContain(name);
       }
     }
+  });
+
+  it("keeps the catalogue in sync with the default evaluation surface and readiness budget", async () => {
+    const catalogue = await readFile(new URL("../../docs/tool-catalogue.md", import.meta.url), "utf8");
+    const registry = createCapabilityRegistry(new OdooClient());
+    const task = (await loadEvalCorpus()).tasks.find((candidate) => candidate.profile === "default")!;
+    const { staticSchemaTokens } = generateEvalSurface(registry, task, "C");
+    expect(catalogue).toContain(`| Estimated input/output schema tokens on \`/mcp\` | ${staticSchemaTokens.toLocaleString("en-US")} |`);
+    expect(catalogue).toContain(`| Budget enforced by \`/readyz\` (\`DEFAULT_PROFILE_SCHEMA_TOKEN_BUDGET\`) | ${DEFAULT_PROFILE_SCHEMA_TOKEN_BUDGET.toLocaleString("en-US")} |`);
   });
 
   it("generates deterministic A/B/C/D/E interfaces and meets the selected token target", async () => {
