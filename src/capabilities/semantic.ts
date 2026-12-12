@@ -14,7 +14,9 @@ import { readCuratedFields } from "./field_compat.js";
 import { propertySummaries, sourcesReferences } from "./project_cards.js";
 import { CapabilityRegistry, defineCapability } from "./registry.js";
 
-const RecordSchema = z.record(z.string(), z.unknown());
+// JSON object keys are already strings. Keep Zod's record validation, but omit
+// the redundant propertyNames constraint from every advertised record schema.
+const RecordSchema = z.record(z.string(), z.unknown()).meta({ propertyNames: undefined });
 const RecordsSchema = z.array(RecordSchema);
 const ContextOutputSchema = z.object({ context: RecordSchema }).strict();
 const ActionOutputSchema = z.object({
@@ -31,6 +33,22 @@ const RecordReferenceSchema = z.object({
   display_name: z.string(),
   url: z.string().url()
 }).strict();
+const ActivityContextSchema = z.looseObject({ activities_truncated: z.boolean() });
+export const ActivityContextOutputSchema = z.strictObject({ context: ActivityContextSchema });
+const CompanyChangeContextSchema = z.strictObject({
+  company_change: RecordSchema,
+  invoice_ref: RecordReferenceSchema
+});
+// Only the separate company-change snapshot omits the activity read and its flag.
+// Publish the conditional requirement too, since refinements alone are local to Zod.
+export const InvoiceContextOutputSchema = z.strictObject({
+  context: ActivityContextSchema.partial().refine(
+    (context) => "company_change" in context
+      ? CompanyChangeContextSchema.safeParse(context).success
+      : context.activities_truncated !== undefined,
+    "Expected an activity truncation flag or a company-change snapshot"
+  ).meta({ dependentRequired: { activities: ["activities_truncated"] } })
+});
 const DocumentVersionInputSchema = PositiveIdSchema.optional().describe(
   "Use versions[].id from documents_get_context. Omit to use the current version."
 );
@@ -198,7 +216,7 @@ export function registerSemanticCapabilities(registry: CapabilityRegistry, clien
       activity_limit: z.number().int().min(1).max(50).default(20),
       context: OdooContextSchema
     }).strict(),
-    output: ContextOutputSchema,
+    output: ActivityContextOutputSchema,
     async handler({ partner_id, activity_limit, context: requestedContext }, context, signal) {
       const common = rpcContext(requestedContext, context);
       const warnings: string[] = [];
@@ -305,7 +323,7 @@ export function registerSemanticCapabilities(registry: CapabilityRegistry, clien
       activity_limit: z.number().int().min(1).max(50).default(20),
       context: OdooContextSchema
     }).strict(),
-    output: ContextOutputSchema,
+    output: ActivityContextOutputSchema,
     async handler({ task_id, chatter_limit, activity_limit, context: requestedContext }, context, signal) {
       const common = rpcContext(requestedContext, context);
       const warnings: string[] = [];
@@ -390,7 +408,7 @@ export function registerSemanticCapabilities(registry: CapabilityRegistry, clien
       }).strict().optional(),
       context: OdooContextSchema
     }).strict(),
-    output: ContextOutputSchema,
+    output: InvoiceContextOutputSchema,
     async handler({ move_id, chatter_limit, activity_limit, company_change, context: requestedContext }, context, signal) {
       const common = rpcContext(requestedContext, context);
       if (company_change) {
