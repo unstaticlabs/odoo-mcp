@@ -1,4 +1,4 @@
-FROM node:26-bookworm-slim AS build
+FROM node:26.15.1-bookworm-slim AS build
 
 WORKDIR /app
 # Native SQLite builds need this fallback toolchain; it stays out of runtime.
@@ -11,7 +11,7 @@ COPY tsconfig.json ./
 COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
-FROM node:26-bookworm-slim AS runtime
+FROM node:26.15.1-bookworm-slim AS runtime
 
 ENV NODE_ENV=production
 WORKDIR /app
