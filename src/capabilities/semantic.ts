@@ -301,7 +301,7 @@ export function registerSemanticCapabilities(registry: CapabilityRegistry, clien
     name: "projects_get_task_context",
     title: "Get Project Task Context",
     description:
-      "Read one project task with assignments, stage, state, link (github_url), task properties with labels (Sources parsed into sources), dependencies and readable open blockers, the external waiting reason (usl_waiting_reason, usl_waiting_partner_id), immediate hierarchy, recent chatter, activities (own activity_limit; activities_truncated flags a cut list), and document links. Waiting is normally dependency-derived; incomplete dependency details and manual Waiting are identified explicitly. Use generic traversal for other fields.",
+      "Read one project task with assignments, stage, state, link (github_url), task properties with labels (Sources parsed into sources), dependencies and readable open blockers, the external waiting reason (usl_waiting_reason, usl_waiting_partner_id), immediate hierarchy, recent chatter, activities (own activity_limit; activities_truncated flags a cut list), and document links. Waiting is normally dependency-derived; incomplete dependency details and manual Waiting are identified explicitly. Use generic traversal for other fields; page a description too long for one result with odoo_read_records text_page.",
     layer: "semantic",
     toolsets: ["projects", "activities", "documents"],
     profiles: ["projects"],

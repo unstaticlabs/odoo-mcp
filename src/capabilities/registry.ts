@@ -34,8 +34,10 @@ import { SERVER_VERSION } from "../version.js";
  * 15,000 again. Source-file handoff adds one explicitly measured tool without
  * hiding existing tools or fields. Project card maintenance and guide search are
  * both available by default; the measured cost is recorded in the catalogue.
+ * Raised from 21,100 so `odoo_read_records` can page one long text value
+ * (`text_page`) without a new tool; its measured cost is in the catalogue too.
  */
-export const DEFAULT_PROFILE_SCHEMA_TOKEN_BUDGET = 21_100;
+export const DEFAULT_PROFILE_SCHEMA_TOKEN_BUDGET = 21_300;
 export const DEFAULT_PROFILE_TOOL_BUDGET = 36;
 
 export type CapabilityLayer = "generic" | "semantic" | "business_action";
