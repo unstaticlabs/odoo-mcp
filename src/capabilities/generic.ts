@@ -706,14 +706,18 @@ export function registerGenericCapabilities(registry: CapabilityRegistry, client
       const { context: rpcContext, warnings } = resolveCallScope({ ...scope, context: requestedContext }, context.correlationId);
       if (text_page) {
         const { field, offset, limit } = text_page;
+        const [id] = uniqueIds as [number];
+        // Read the paged field alone. Any other value, display_name included,
+        // is unbounded too, and the reference would otherwise repeat a paged
+        // name in full on every page.
         const rows = await client.call<unknown[]>(context, model, "read", {
           ids: uniqueIds,
-          fields: [...new Set([field, "display_name"])],
+          fields: [field],
           context: rpcContext
         }, { signal, responseBytes: TEXT_PAGE_VALUE_BYTES });
-        const [row] = decorateRecords(context, model, rows);
+        const [row] = decorateRecords(context, model, rows).filter((candidate) => candidate.id === id);
         if (!row) return { data: { records: [], missing_ids: uniqueIds }, warnings };
-        const { [field]: value, ...record } = row;
+        const value = row[field];
         if (typeof value !== "string" && value !== false && value !== null) {
           throw new CapabilityInputError(
             "TEXT_PAGE_NOT_TEXT",
@@ -723,7 +727,7 @@ export function registerGenericCapabilities(registry: CapabilityRegistry, client
         }
         return {
           data: {
-            records: [record],
+            records: [{ id, _ref: recordReference(context, model, id) }],
             missing_ids: [],
             text_page: textPage(value || "", offset, limit)
           },

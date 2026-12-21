@@ -26,7 +26,9 @@ export const TEXT_PAGE_MIN_LIMIT = 1_000;
 // ordinary read cap, since paging exists for values too long to pass at once,
 // but stays bounded, as the original-file read is.
 export const TEXT_PAGE_VALUE_BYTES = 8 * 1024 * 1024;
-export const TEXT_PAGE_MAX_OFFSET = 8_000_000;
+// A code point takes at least one byte, so a value that fits that response has
+// fewer code points than it has bytes: every next_offset stays acceptable.
+export const TEXT_PAGE_MAX_OFFSET = TEXT_PAGE_VALUE_BYTES;
 
 export const TextPageInputSchema = z.object({
   field: FieldNameSchema,

@@ -118,8 +118,10 @@ describe("odoo_read_records text_page", () => {
       const { result, text } = await read({ ids: [42], text_page: { field: "description", offset } });
       expect(result.isError).not.toBe(true);
       const envelope = JSON.parse(text) as { data: { records: Array<Record<string, unknown>>; text_page: TextPage } };
-      expect(envelope.data.records).toEqual([expect.objectContaining({ id: 42, display_name: "Synthetic long brief" })]);
-      expect(envelope.data.records[0]).not.toHaveProperty("description");
+      expect(envelope.data.records).toEqual([{
+        id: 42,
+        _ref: { model: "project.task", id: 42, display_name: "project.task,42", url: expect.stringMatching(/\/odoo\/project\.task\/42$/) }
+      }]);
       const page = envelope.data.text_page;
       announced ??= page.total_characters;
       expect(page.total_characters).toBe(announced);
@@ -135,7 +137,27 @@ describe("odoo_read_records text_page", () => {
     expect(contents.join("")).toBe(DESCRIPTION);
     expect(Array.from(contents.join("")).length).toBe(announced);
     expect(new Set(calls.map((call) => `${call.model}.${call.method}`))).toEqual(new Set(["project.task.read"]));
-    expect(calls[0]!.body).toMatchObject({ ids: [42], fields: ["description", "display_name"] });
+    expect(calls[0]!.body).toMatchObject({ ids: [42], fields: ["description"] });
+  });
+
+  it.each(["name", "display_name"])("never repeats a paged %s outside its page", async (field) => {
+    const long = "Nom de tâche très long ".repeat(3_000);
+    const { read } = await connected({ ...task, name: long, display_name: long });
+    const { result } = await read({ ids: [42], text_page: { field } });
+    const page = (result.structuredContent as { data: { text_page: TextPage } }).data.text_page;
+    expect(page.total_characters).toBe(long.length);
+    expect(page.has_more).toBe(true);
+    const projected = `structuredContent:\n${JSON.stringify(result.structuredContent, null, 2)}`;
+    expect(projected.length).toBeLessThan(16_000);
+  });
+
+  it("accepts every next_offset of a value as long as the read allows", async () => {
+    const ascii = "a".repeat(8_300_000);
+    const { read } = await connected({ ...task, description: ascii });
+    const { result } = await read({ ids: [42], text_page: { field: "description", offset: 8_290_000 } });
+    const page = (result.structuredContent as { data: { text_page: TextPage } }).data.text_page;
+    expect(page).toMatchObject({ offset: 8_290_000, next_offset: false, has_more: false, total_characters: 8_300_000 });
+    expect(page.content).toHaveLength(10_000);
   });
 
   it("honours a larger limit up to the maximum", async () => {
