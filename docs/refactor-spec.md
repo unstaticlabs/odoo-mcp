@@ -73,7 +73,7 @@ Capability search normalizes case, punctuation, dots, hyphens, underscores, comm
 | `odoo_search_models` | Search models visible through `/doc-bearer`; cursor pagination, limit 1-50 |
 | `odoo_describe_model` | Projected, capped fields and public methods with page totals; `/doc-bearer` primary, `fields_get` fallback |
 | `odoo_search_records` | Typed domain; `fields` or a nested Odoo `specification` (`web_search_read`); keyset paging when ordered by id; limit 1-100; optional count |
-| `odoo_read_records` | One model, 1-100 IDs, `fields` or a nested `specification`; archived records included |
+| `odoo_read_records` | One model, 1-100 IDs, `fields` or a nested `specification`; archived records included; `text_page` pages one char, text or html value of one record |
 | `odoo_expand_record` | Superseded by `specification`; registered on `all` only |
 | `odoo_aggregate_records` | Validated `formatted_read_group` |
 | `odoo_describe_environment` | Current user, companies, locale, and installed modules |

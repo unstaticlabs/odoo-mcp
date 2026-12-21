@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { billTermsWarnings } from "./bill_terms.js";
 import type { RequestContext } from "../runtime/context.js";
+import { CapabilityInputError } from "../runtime/envelope.js";
 import { emitEvent } from "../runtime/logging.js";
 import { OdooClient } from "../odoo/client.js";
 import { loadAgentIdentity, type AgentIdentity } from "../odoo/agent_identity.js";
@@ -33,6 +34,7 @@ import {
   defineCapability,
   type CapabilitySearchMatch
 } from "./registry.js";
+import { textPage, TEXT_PAGE_VALUE_BYTES, TextPageInputSchema, TextPageSchema } from "./text_page.js";
 
 const RecordSchema = z.record(z.string(), z.unknown());
 const RecordsSchema = z.array(RecordSchema);
@@ -662,13 +664,17 @@ export function registerGenericCapabilities(registry: CapabilityRegistry, client
     title: "Read Odoo Records",
     description:
       "Read known record IDs on one model, archived records included. " + SELECTION_GUIDANCE
-      + " Use after a search or when a stable record reference is already known.",
+      + " Use after a search or when a stable record reference is already known."
+      + " A char, text or html value too long for one result reads in pages: pass text_page with one id and no fields or specification."
+      + " Each page's content starts at offset (Unicode code points) and its JSON-escaped length stays within limit (default 12,000)."
+      + " Continue from next_offset until has_more is false; the pages join into total_characters code points."
+      + " If sha256 changes between pages, the value changed: restart at offset 0.",
     layer: "generic",
     toolsets: ["core"],
     profiles: [],
     effect: "read",
     annotations: readAnnotations,
-    keywords: ["read", "IDs", "fields", "record details", "specification", "relations"],
+    keywords: ["read", "IDs", "fields", "record details", "specification", "relations", "long text", "pagination"],
     requiredModules: [],
     defaultVisible: true,
     alwaysLoad: true,
@@ -678,14 +684,56 @@ export function registerGenericCapabilities(registry: CapabilityRegistry, client
       ids: z.array(PositiveIdSchema).min(1).max(100),
       fields: FieldsSchema.optional(),
       specification: SpecificationSchema.optional(),
+      text_page: TextPageInputSchema.optional(),
       ...CallScopeShape,
       context: OdooContextSchema
     }).strict(),
-    output: z.object({ records: RecordsSchema, missing_ids: z.array(z.number().int().positive()) }).strict(),
-    async handler({ model, ids, fields, specification, context: requestedContext, ...scope }, context, signal) {
+    output: z.object({
+      records: RecordsSchema,
+      missing_ids: z.array(z.number().int().positive()),
+      text_page: TextPageSchema.optional()
+    }).strict(),
+    async handler({ model, ids, fields, specification, text_page, context: requestedContext, ...scope }, context, signal) {
       if (fields && specification) throw new Error("Pass either fields or specification, not both");
       const uniqueIds = [...new Set(ids)];
+      if (text_page && (fields || specification || uniqueIds.length !== 1)) {
+        throw new CapabilityInputError(
+          "TEXT_PAGE_SELECTION",
+          "text_page reads one field of one record.",
+          "Pass exactly one id and omit fields and specification; read other fields in a separate call."
+        );
+      }
       const { context: rpcContext, warnings } = resolveCallScope({ ...scope, context: requestedContext }, context.correlationId);
+      if (text_page) {
+        const { field, offset, limit } = text_page;
+        const [id] = uniqueIds as [number];
+        // Read the paged field alone. Any other value, display_name included,
+        // is unbounded too, and the reference would otherwise repeat a paged
+        // name in full on every page.
+        const rows = await client.call<unknown[]>(context, model, "read", {
+          ids: uniqueIds,
+          fields: [field],
+          context: rpcContext
+        }, { signal, responseBytes: TEXT_PAGE_VALUE_BYTES });
+        const [row] = decorateRecords(context, model, rows).filter((candidate) => candidate.id === id);
+        if (!row) return { data: { records: [], missing_ids: uniqueIds }, warnings };
+        const value = row[field];
+        if (typeof value !== "string" && value !== false && value !== null) {
+          throw new CapabilityInputError(
+            "TEXT_PAGE_NOT_TEXT",
+            `${model}.${field} holds ${Array.isArray(value) ? "an array" : typeof value}, not text.`,
+            "Page only a char, text or html field; read other fields with fields or specification."
+          );
+        }
+        return {
+          data: {
+            records: [{ id, _ref: recordReference(context, model, id) }],
+            missing_ids: [],
+            text_page: textPage(value || "", offset, limit)
+          },
+          warnings
+        };
+      }
       let rows: unknown[];
       if (specification) {
         // Reading by id must see archived records, as `read` does. The search

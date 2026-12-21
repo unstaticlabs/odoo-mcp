@@ -11,8 +11,8 @@ refer here instead of repeating them.
 | --- | ---: |
 | Tools on `/mcp` with every feature available | 36 |
 | Tools on `/mcp` without document materialization | 34 |
-| Estimated input/output schema tokens on `/mcp` | 21,059 |
-| Budget enforced by `/readyz` (`DEFAULT_PROFILE_SCHEMA_TOKEN_BUDGET`) | 21,100 |
+| Estimated input/output schema tokens on `/mcp` | 21,237 |
+| Budget enforced by `/readyz` (`DEFAULT_PROFILE_SCHEMA_TOKEN_BUDGET`) | 21,300 |
 
 Odoo module, method, and access availability can lower the counts further.
 Schema estimates are not measured model usage. Update this table, and only this
@@ -37,7 +37,7 @@ The preferred discovery and read tools are:
 | `odoo_search_models` | Find accessible technical models from authenticated API metadata. |
 | `odoo_describe_model` | Inspect fields and public method signatures before guessing. |
 | `odoo_search_records` | Search across models and read nested relations in one call. |
-| `odoo_read_records` | Read known record IDs, flat or with a nested `specification`. |
+| `odoo_read_records` | Read known record IDs, flat or with a nested `specification`; page one long text value with `text_page`. |
 
 `odoo_search_capabilities` is deliberately absent from `/mcp`. That profile lists
 its whole surface statically, so catalogue search there only spends caller context
@@ -263,6 +263,7 @@ Module, public-method, model-access, and feature predicates remove specialized t
 - `odoo_describe_model` projects and caps its payload. It returns `fields_page`/`methods_page` totals; absence must be read from those, not from the returned keys.
 - `odoo_search_records` and `odoo_read_records` accept `fields` for flat reads (many2one values are `[id, display_name]` pairs) or `specification` to read related fields in the same call. A bare `{}` on a relation returns its IDs. With `{"line_ids": {"fields": {"name": {}}, "limit": 1}}`, an order with two lines can return `[{"id": 11, "name": "Service"}, {"id": 12}]`. Odoo takes the first N related IDs from each parent and expands every occurrence of those IDs in the batch. If two contacts share a tag, it can be expanded for both, even when it appears after the limit on one contact.
 - To page the actual related rows, search their model with a top-level `limit`. For order lines, filter on the inverse `order_id`. If a relation has no inverse field, get its IDs from the parent and filter the related search with `["id", "in", ids]`. The legacy `odoo_expand_record` tool remains available on the `all` profile.
+- A host bounds a whole tool result: OpenClaw cuts a dynamic tool result at 16,000 to 64,000 weighted characters, and the cut JSON no longer parses. A char, text or html value too long for that is read in pages with `odoo_read_records` and `text_page: {field, offset, limit}`, one id and no `fields` or `specification`. Only that field is read: the record comes back as its id and a reference named `model,id`, so no other unbounded value such as a long name rides along, and `text_page` returns `content`, `offset`, `next_offset`, `has_more`, `total_characters` and `sha256`, on the contract of `documents_get_content`. Offsets and `total_characters` count Unicode code points, as Odoo's Python strings do. `limit` (1,000–48,000, default 12,000) bounds the JSON-escaped length of `content`, so quotes, newlines and control characters can make a page shorter than `limit` characters; the default keeps a whole result under 16,000 weighted characters for Latin-script text, and a host that weighs CJK characters more needs a smaller `limit`. Continue from `next_offset` until `has_more` is false; the pages join into exactly `total_characters` code points. `sha256` digests the whole value: when it changes between pages, the value was edited, so start again at offset 0. Each page reads the whole value from Odoo again; that one response may reach 8 MiB, above the ordinary read cap, because paging exists for values too long to pass at once. An empty value is one empty page. A non-text value is refused and no page is returned.
 - `odoo_create_records` and `odoo_update_records` accept the same `specification` and return the records as `read_back`, so no follow-up read is needed. A single create and every update run `web_save`, where the write and the read-back share one Odoo transaction; a batch create runs `create` and then reads the new records back by id through `web_search_read`, because Odoo's `web_save_multi` only writes to records that already exist.
 - Searches ordered by `id asc` or `id desc` alone page by keyset: the next page restricts the domain by the last id seen and cannot skip or repeat rows when records are inserted or deleted between pages. Any other order pages by offset. Cursors are bound to the query and carry their mode.
 - Every write path that takes a rich-text body states the escaping contract in its own field descriptions. With `description_is_html`, `body_is_html`, or `note_is_html` false, the server escapes the text and turns newlines into `<br>`. With the flag true, the server stores the string as raw HTML and the caller must not escape it. `odoo_update_records` stays the pass-through reference: `values.description` is written exactly as given.

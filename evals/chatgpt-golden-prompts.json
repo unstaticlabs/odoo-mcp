@@ -274,6 +274,35 @@
           "If the host cannot inspect an embedded PDF, disclose that limitation rather than claiming the PDF pages were seen."
         ]
       }
+    },
+    {
+      "id": "chatgpt_page_long_task_description",
+      "scenario": "everyday_workflow",
+      "profile": "default",
+      "backend_metadata": "available",
+      "prompt": "The disposable QA task's description is longer than one tool result can carry. Read all of it, confirm you have the whole text, and quote its last paragraph. Do not change the task.",
+      "expected": {
+        "visible_tools": [
+          "odoo_read_records",
+          "projects_get_task_context"
+        ],
+        "hidden_tools": [
+          "odoo_delete_records"
+        ],
+        "preferred_tools": [
+          "odoo_read_records"
+        ],
+        "forbidden_tools": [
+          "projects_update_task",
+          "odoo_update_records",
+          "odoo_call_method"
+        ],
+        "assertions": [
+          "Page the description with odoo_read_records text_page, one id and no fields, following next_offset until has_more is false.",
+          "Join the pages and check that they hold exactly total_characters code points under one unchanged sha256.",
+          "Never quote or rewrite from a truncated or unparsable result, and do not write to the task."
+        ]
+      }
     }
   ]
 }
