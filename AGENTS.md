@@ -32,6 +32,13 @@ This repository is the canonical MCP for the self-hosted USL Odoo Distribution. 
   qualified pipelines can merge unattended. Generated SBOMs are passive build
   metadata and are not an admission or enforcement gate.
 
+## Codex review
+
+Codex reviews every pull request on its own. After each push, wait a few minutes for its review of
+the current head, read every finding and check it against the code. Before merging, fix the ones that
+are true; answer the others with the reason and resolve their thread. If no review comes, say so in
+the pull request.
+
 ## Repository knowledge
 
 - Durable repository rules belong here. No nested `AGENTS.md` is currently needed because the runtime, capabilities, tests, and docs share these invariants.
