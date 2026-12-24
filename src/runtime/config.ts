@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
+import { DEFAULT_OAUTH_CLIENT_HOSTS } from "../auth/client_policy.js";
 import { normalizeOdooOrigin, validateOdooDatabase } from "../odoo-target.js";
 import type { OdooPrincipal } from "./context.js";
 
@@ -61,6 +62,8 @@ export interface OAuthRuntimeConfig {
   authSecret: string;
   encryptionKey: string;
   trustedOrigins: string[];
+  /** Hosts whose OAuth clients may connect. Loopback clients are always allowed. */
+  allowedClientHosts: string[];
   accessTokenSeconds: number;
   refreshTokenSeconds: number;
   grantCeilingSeconds: number;
@@ -80,6 +83,18 @@ export interface OdooHandoffTarget {
 
 function csv(value: string | undefined): string[] {
   return value?.split(",").map((item) => item.trim()).filter(Boolean) ?? [];
+}
+
+function clientHosts(value: string | undefined): string[] {
+  const hosts = csv(value);
+  if (hosts.length === 0) return [...DEFAULT_OAUTH_CLIENT_HOSTS];
+  return [...new Set(hosts.map((host) => {
+    const url = URL.canParse(`https://${host}`) ? new URL(`https://${host}`) : null;
+    if (!url || !/^[a-z0-9.-]+$/.test(url.host) || url.host !== host.toLowerCase()) {
+      throw new Error("MCP_OAUTH_ALLOWED_CLIENT_HOSTS must contain hostnames only, for example chatgpt.com,claude.ai");
+    }
+    return url.hostname;
+  }))];
 }
 
 function booleanEnv(value: string | undefined): boolean {
@@ -313,6 +328,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): Runtime
           trustedOrigins: csv(env.MCP_OAUTH_TRUSTED_ORIGINS).length > 0
             ? csv(env.MCP_OAUTH_TRUSTED_ORIGINS)
             : [publicOrigin],
+          allowedClientHosts: clientHosts(env.MCP_OAUTH_ALLOWED_CLIENT_HOSTS),
           accessTokenSeconds: boundedInteger(env.MCP_OAUTH_ACCESS_TOKEN_SECONDS, 3600, 300, 86_400, "MCP_OAUTH_ACCESS_TOKEN_SECONDS"),
           refreshTokenSeconds: boundedInteger(env.MCP_OAUTH_REFRESH_TOKEN_SECONDS, 180 * 24 * 3600, 3600, 365 * 24 * 3600, "MCP_OAUTH_REFRESH_TOKEN_SECONDS"),
           grantCeilingSeconds: boundedInteger(env.MCP_OAUTH_GRANT_CEILING_SECONDS, 365 * 24 * 3600, 24 * 3600, 2 * 365 * 24 * 3600, "MCP_OAUTH_GRANT_CEILING_SECONDS"),

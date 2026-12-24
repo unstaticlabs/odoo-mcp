@@ -54,6 +54,7 @@ MCP_OAUTH_DATABASE=/data/oauth.sqlite
 BETTER_AUTH_SECRET_FILE=/run/secrets/better_auth_secret
 MCP_CREDENTIAL_ENCRYPTION_KEY_FILE=/run/secrets/credential_encryption_key
 MCP_OAUTH_TRUSTED_ORIGINS=https://chatgpt.com,https://claude.ai
+MCP_OAUTH_ALLOWED_CLIENT_HOSTS=chatgpt.com,claude.ai
 ```
 
 The vault parent directory must be private to the service identity. Startup
@@ -78,6 +79,45 @@ The credential-encryption value must decode to exactly 32 bytes. Enrollment:
 5. encrypts the API key with AES-256-GCM;
 6. stores the enrollment in the SQLite volume;
 7. continues the authorization-code/PKCE flow.
+
+### Allowed OAuth clients
+
+`MCP_OAUTH_ALLOWED_CLIENT_HOSTS` lists the hosts whose OAuth clients can
+connect. It is a comma-separated list of exact hostnames, without a scheme,
+a port, a path, or a wildcard. A subdomain needs its own entry. When the
+setting is absent or empty, the list is `chatgpt.com,claude.ai`. When you set
+it, your list replaces the default, so repeat the default hosts that you use.
+
+| Client | What the server checks |
+|---|---|
+| Client ID that is a URL | The host of the client ID and the host of the redirect URI |
+| Any other client ID | The host of the redirect URI |
+| Redirect to `http://localhost`, `http://127.0.0.1`, or `http://[::1]`, on any port | Always allowed for the redirect ([RFC 8252, section 7.3](https://www.rfc-editor.org/rfc/rfc8252#section-7.3)); a client ID that is a URL still needs a listed host |
+
+The default hosts come from the public documentation of
+[ChatGPT](https://developers.openai.com/apps-sdk/build/auth) and
+[Claude](https://claude.com/docs/connectors/building/authentication). Claude
+Code uses a client ID on `claude.ai` and a loopback redirect.
+
+The server refuses another client when the user opens the authorization link.
+The page shows the refused host and the name of this setting, and the server
+writes the event `auth.client.refused` without the host. The check applies to
+new authorizations only: a client that already has a grant can refresh its
+token until the grant ends or the user opens `/oauth/revoke`.
+
+Before you deploy this check to an existing server, list the clients that
+connected before, and add each host that you know:
+
+```sql
+SELECT clientId, name, redirectUris FROM oauthClient;
+```
+
+The consent page shows the client name, the host of the client ID, the host
+that receives the access, and the Odoo Agent. The client chooses its own name,
+so decide by the hosts. **Deny** sends `access_denied` to the client.
+
+The server exposes only the authorization server endpoints that clients and
+these pages need. All other paths below `/api/auth/` return HTTP 404.
 
 ### Enrollment in the Odoo browser session
 
