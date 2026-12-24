@@ -101,6 +101,18 @@ describe("canonical capability registry", () => {
       .toContain("odoo_call_method");
   });
 
+  it("never requires a model that Odoo hides from every Agent", () => {
+    // _AGENT_HIDDEN_MODELS in usl_access_control/models/base.py of the Distribution.
+    const hidden = new Set([
+      "res.users.apikeys", "res.users.apikeys.description", "usl.agent", "usl.agent.credential",
+      "usl.agent.key.wizard", "usl.agent.transfer.wizard", "ir.config_parameter"
+    ]);
+    const blocked = createCapabilityRegistry(new OdooClient()).list("all").filter((tool) =>
+      [...tool.requiredPublicMethods, ...tool.requiredModelAccess].some(({ model }) => model && hidden.has(model)));
+
+    expect(blocked.map((tool) => tool.name)).toEqual([]);
+  });
+
   it("exposes complete document and draft-preparation workflows without widening permissions", async () => {
     const registry = createCapabilityRegistry(new OdooClient());
     const added = ["documents_search", "documents_get_content", "documents_create_download_url",

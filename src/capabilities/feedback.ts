@@ -71,7 +71,8 @@ export function registerFeedbackCapability(
     },
     keywords: ["feedback", "bug", "issue", "feature request", "documentation", "usability", "report MCP problem"],
     requiredModules: ["usl_access_control", "project"],
-    requiredPublicMethods: [{ model: "usl.agent", method: "submit_mcp_feedback" }],
+    // No requiredPublicMethods: Odoo hides usl.agent from every Agent, so its catalogue
+    // never lists submit_mcp_feedback. The module owns the method, and Odoo checks each call.
     defaultVisible: true,
     alwaysLoad: false,
     sortOrder: 920,
