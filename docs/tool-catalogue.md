@@ -57,6 +57,28 @@ The only advanced-only generic tool is `odoo_delete_records`.
 
 Use `odoo_call_method` when a legitimate public Distribution method has no MCP shortcut or when preserving a model's versatile public API is more useful than adding a thin wrapper. Prefer a fixed-intent action when it reduces ambiguity, returns better context, or guarantees a multi-step invariant. A method Odoo publishes as `readonly` runs under the read contract and is retried like any other read; every other method receives one attempt and may report unknown completion. The returned `execution.mode` states which contract applied.
 
+## Size limit of JSON arguments
+
+The connector refuses an Odoo call whose serialized JSON arguments exceed 262144
+UTF-8 bytes (256 KiB). The count covers everything sent to Odoo: values, keyword
+arguments, `ids`, `context` and JSON syntax. Base64 counts at its encoded size, so
+a file of more than about 190 KiB does not fit in `odoo_call_method`,
+`odoo_create_records` or `odoo_update_records`.
+
+The refusal has the code `JSON_TOO_LARGE` and `outcome: not_applied`. It states the
+size received, the limit, and what to use instead. The descriptions of the tools
+that accept enough text or free-form values to reach the limit state it too.
+
+For a file, use one of these tools:
+
+- `projects_attach_file` accepts up to 512 KiB of file content on a project task;
+- `documents_attach_source_evidence` accepts a file reference up to 20 MiB on an
+  expense or accounting entry.
+
+The connector has no larger transport for other targets. The HTTP server also
+limits a whole MCP request to `MCP_MAX_REQUEST_BYTES` (1 MiB by default), before
+any tool runs.
+
 ## Semantic catalogue
 
 Use `docs_search` for guidance before inventing a workflow. It reads the running release’s guide through `usl.docs.guide.search_pages`; generic `odoo_call_method` access remains available for full page steps and screenshot references via `read_page`. Use `fr` or `en` to filter by language. Regional locales such as `fr_FR` and `en-US` find the same guides. Omit the language to search all translations. Abstract guide access is authorized by Odoo, without requiring CRUD metadata.

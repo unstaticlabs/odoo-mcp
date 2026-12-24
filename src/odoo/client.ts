@@ -4,7 +4,13 @@ import { CapabilityInputError } from "../runtime/envelope.js";
 import { emitEvent } from "../runtime/logging.js";
 import { injectTraceHeaders } from "../runtime/observability.js";
 import { Semaphore } from "../runtime/semaphore.js";
-import { assertBoundedJson, ModelNameSchema, MethodNameSchema } from "./schemas.js";
+import {
+  assertBoundedJson,
+  MAX_JSON_ARGUMENT_BYTES,
+  MethodNameSchema,
+  ModelNameSchema,
+  OVERSIZED_METADATA_RECOVERY
+} from "./schemas.js";
 
 export type OdooCallKind = "read" | "mutation";
 export type OdooRequestPriority = "foreground" | "background";
@@ -133,13 +139,13 @@ function assertCallPayload(model: string, method: string, kwargs: Record<string,
     if (model !== "ir.attachment" || method !== "create" || options.requestBinary) {
       throw new Error("Project attachment request budget is only available for ir.attachment.create");
     }
-    return assertBoundedJson(kwargs, 768 * 1024);
+    return assertBoundedJson(kwargs, 768 * 1024, OVERSIZED_METADATA_RECOVERY);
   }
   const binary = options.kind === "mutation" ? options.requestBinary : undefined;
   if (!binary) return assertBoundedJson(kwargs);
   // Keep every generic depth/key/metadata byte constraint. The binary is the
   // only field excluded from that byte count, and has its own exact bound.
-  assertBoundedJson({ ...kwargs, [binary.field]: "" });
+  assertBoundedJson({ ...kwargs, [binary.field]: "" }, MAX_JSON_ARGUMENT_BYTES, OVERSIZED_METADATA_RECOVERY);
   const encoded = kwargs[binary.field];
   if (!Number.isInteger(binary.byteSize) || binary.byteSize < 1 || binary.byteSize > MAX_BINARY_REQUEST_BYTES) {
     throw new Error("Materialized binary must contain between one byte and 20 MiB");
