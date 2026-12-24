@@ -286,6 +286,7 @@ function structuredFailureClass(response: unknown): string | undefined {
   const error = envelope.error;
   if (typeof error !== "object" || error === null || !("code" in error) || typeof error.code !== "string") return undefined;
   const code = error.code.replace(/^ODOO_/, "").toLowerCase();
+  if (code === "json_too_large") return "payload_too_large";
   return SAFE_ERROR_CLASSES.has(code) ? code : undefined;
 }
 

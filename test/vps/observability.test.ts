@@ -259,6 +259,26 @@ describe("privacy-safe PostHog MCP analytics", () => {
     expect(events.filter((event) => event.event === "usl_mcp_tool_completed")).toHaveLength(0);
   });
 
+  it("counts a refused oversized argument as payload_too_large", async () => {
+    const { posthog, events } = capturingPostHog();
+    const observability = createObservability(readyConfiguration(), { posthog });
+    closeCallbacks.push(async () => observability.close());
+    const fetcher = vi.fn<typeof fetch>();
+    const registry = createCapabilityRegistry(new OdooClient(8, 1024 * 1024, fetcher));
+    const context = { ...requestContext(), eventObserver: observability,
+      analyticsPrincipalId: observability.principalId(requestContext().principal) };
+    const server = registry.createServer(context);
+    observability.instrumentServer(server, context, registry.list("default"));
+    const client = await connect(server);
+    const result = await client.callTool({
+      name: "odoo_create_records", arguments: { model: "project.task", values: [{ description: "x".repeat(262_145) }] }
+    });
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result)).toContain("JSON_TOO_LARGE");
+    await vi.waitFor(() => expect(events.filter(event => event.event === "$mcp_tool_call")).toHaveLength(1));
+    expect(events.find(event => event.event === "$mcp_tool_call")?.properties?.$mcp_error_type).toBe("payload_too_large");
+  });
+
   it("classifies concurrent structured Odoo failures without capturing private error text", async () => {
     const { posthog, events } = capturingPostHog();
     const observability = createObservability(readyConfiguration(), { posthog });

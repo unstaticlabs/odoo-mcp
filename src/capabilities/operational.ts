@@ -237,7 +237,7 @@ export function registerOperationalCapabilities(registry: CapabilityRegistry, cl
     name: "projects_attach_file",
     title: "Attach File to Project Task",
     description:
-      "Create one binary attachment of up to 512 KiB (decoded file size) on one project task. Use for small agent-generated artifacts; use the Documents archive for larger, versioned, or searchable source documents.",
+      "Create one binary attachment of up to 512 KiB (decoded file size) on one project task. Use for small agent-generated artifacts; a person must upload a larger file in Odoo.",
     layer: "business_action",
     toolsets: ["projects", "documents"],
     profiles: ["projects"],
@@ -262,7 +262,7 @@ export function registerOperationalCapabilities(registry: CapabilityRegistry, cl
     output: ActionOutputSchema,
     async handler({ task_id, name, data_base64, mimetype, context: requestedContext }, context, signal) {
       const payload = decodedBase64Bytes(data_base64);
-      if (payload.bytes > 512 * 1024) throw new Error("Project attachments are limited to 512 KiB; use USL Documents for larger files");
+      if (payload.bytes > 512 * 1024) throw new Error("Project attachments are limited to 512 KiB; ask a person to upload a larger file in Odoo");
       const common = rpcContext(requestedContext, context);
       const tasks = await client.call<unknown[]>(context, "project.task", "read", {
         ids: [task_id], fields: ["id", "display_name"], context: common
