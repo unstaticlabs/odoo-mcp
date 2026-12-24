@@ -387,4 +387,27 @@ describe("Agent access snapshot cache", () => {
     expect(aborted).toBe(true);
     expect(cache.size).toBe(0);
   });
+
+  it("stops a joined wait at the limit of the caller and lets the refresh finish", async () => {
+    let release!: () => void;
+    const blocked = new Promise<void>((resolve) => { release = resolve; });
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      await blocked;
+      return String(input).includes("current_identity")
+        ? Response.json(identity)
+        : Response.json(surfaceDocument());
+    });
+    const cache = new AgentAccessSnapshotCache(new OdooClient(8, 1024 * 1024, fetcher));
+    const context = requestContext();
+    const first = cache.initialize(context);
+    await expect(cache.initialize(context, undefined, { timeoutMs: 10 }))
+      .rejects.toBeInstanceOf(AgentAccessWarmingError);
+    const abort = new AbortController();
+    const cancelled = cache.initialize(context, abort.signal);
+    abort.abort(new Error("caller left"));
+    await expect(cancelled).rejects.toThrow("caller left");
+    release();
+    await expect(first).resolves.toMatchObject({ identity });
+    await cache.close();
+  });
 });

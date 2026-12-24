@@ -645,11 +645,16 @@ export class OdooClient {
             : payload as T;
         } catch (error) {
           const cancelled = options.signal?.aborted === true;
+          const timedOut = !cancelled && error instanceof DOMException && error.name === "TimeoutError";
           const typed = error instanceof OdooError
             ? error
             : new OdooError(
-                cancelled ? "Odoo request was cancelled" : "Odoo request did not complete",
-                cancelled ? "cancelled" : error instanceof DOMException && error.name === "TimeoutError" ? "timeout" : "network_error",
+                cancelled
+                  ? "Odoo request was cancelled"
+                  : timedOut && kind === "read"
+                    ? "Odoo did not answer in time. Use a smaller domain or fewer fields before you try again"
+                    : "Odoo request did not complete",
+                cancelled ? "cancelled" : timedOut ? "timeout" : "network_error",
                 null,
                 model,
                 method,
@@ -663,7 +668,9 @@ export class OdooClient {
                   ? knownFacts(mutationOptions.reconciliation, { requestSent: "unknown", responseReceived: "no", resultReceived: "no" })
                   : undefined
               );
-          const willRetry = kind === "read" && typed.retryable && !cancelled && attempt < maximumAttempts;
+          // Odoo can still work on a read that timed out. A new attempt would
+          // add the same slow query to it.
+          const willRetry = kind === "read" && typed.retryable && !timedOut && !cancelled && attempt < maximumAttempts;
           emitEvent("odoo.call.completed", {
             request_id: context.requestId,
             correlation_id: context.correlationId,

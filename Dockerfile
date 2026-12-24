@@ -9,7 +9,13 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY tsconfig.json ./
 COPY src ./src
-RUN npm run build && npm prune --omit=dev
+# better-auth names vitest as an optional peer, so the prune keeps the test
+# tools. The server does not use them.
+RUN npm run build && npm prune --omit=dev \
+    && rm -rf node_modules/vitest node_modules/@vitest node_modules/vite \
+        node_modules/esbuild node_modules/@esbuild \
+        node_modules/rolldown node_modules/@rolldown \
+        node_modules/.bin
 
 FROM node:26.15.1-bookworm-slim AS runtime
 

@@ -90,6 +90,10 @@ The process handles `SIGTERM`/`SIGINT` by closing the listener and OAuth vault, 
 
 - TLS 1.2+ on the public origin.
 - Preserve `Host`, request method/body, `Authorization`, the three direct Odoo headers, `Content-Type`, `Accept`, `X-Correlation-Id`, and standard `traceparent`, `tracestate`, and `baggage` headers.
+- Send the client address in `X-Forwarded-For`. The OAuth rate limits count by
+  this address. If the proxy appends to the header, list the proxy addresses or
+  CIDR ranges in `MCP_TRUSTED_PROXIES`. Without a usable address, all clients
+  share one counter.
 - Enforce a body limit no larger than the configured MCP maximum.
 - Do not buffer or automatically replay failed POST requests.
 - Route `/.well-known/*`, `/api/auth/*`, and `/oauth/*` when OAuth is enabled.
