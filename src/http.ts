@@ -5,6 +5,7 @@ import { createMcpExpressApp } from "@modelcontextprotocol/express";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler, type AuthInfo } from "@modelcontextprotocol/server";
 import type { NextFunction, Request, Response } from "express";
+import { isPublicAuthPath } from "./auth/client_policy.js";
 import { createOAuthService } from "./auth/oauth.js";
 import { DEFAULT_PROFILE_SCHEMA_TOKEN_BUDGET, DEFAULT_PROFILE_TOOL_BUDGET } from "./capabilities/registry.js";
 import { OdooError } from "./odoo/client.js";
@@ -249,15 +250,16 @@ export function createHttpApp(
   }
 
   if (oauth) {
-    const authNodeHandler = toNodeHandler({ fetch: oauth.authFetch });
+    const authNodeHandler = toNodeHandler({
+      // Check the exact request that the authorization server routes.
+      fetch: async (request: globalThis.Request) => isPublicAuthPath(new URL(request.url).pathname)
+        ? await oauth.authFetch(request)
+        : globalThis.Response.json({ error: "not_found" }, { status: 404 })
+    });
     const enrollmentNodeHandler = toNodeHandler({ fetch: oauth.enrollmentFetch });
     const consentNodeHandler = toNodeHandler({ fetch: oauth.consentFetch });
     const revokeNodeHandler = toNodeHandler({ fetch: oauth.revokeFetch });
     app.all(["/api/auth/{*path}", "/.well-known/{*path}"], async (request, response, next) => {
-      if (request.path === "/api/auth/sign-up/email" || request.path === "/api/auth/sign-in/email") {
-        response.status(404).json({ error: "not_found" });
-        return;
-      }
       try {
         await authNodeHandler(request, response, request.body);
       } catch (error) {

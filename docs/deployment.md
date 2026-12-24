@@ -56,7 +56,7 @@ Required runtime configuration:
   `MCP_ANALYTICS_ENABLED=false` until residency, retention, deletion, and
   project access have been approved.
 
-`MCP_ALLOWED_HOSTS` and `MCP_ALLOWED_ORIGINS` are comma-separated hostnames accepted by the MCP Express boundary. The hostname from `MCP_PUBLIC_ORIGIN` is always included in the origin allowlist so same-origin MCP clients keep working when additional origins are configured. `MCP_OAUTH_TRUSTED_ORIGINS` contains complete trusted web origins for OAuth.
+`MCP_ALLOWED_HOSTS` and `MCP_ALLOWED_ORIGINS` are comma-separated hostnames accepted by the MCP Express boundary. The hostname from `MCP_PUBLIC_ORIGIN` is always included in the origin allowlist so same-origin MCP clients keep working when additional origins are configured. `MCP_OAUTH_TRUSTED_ORIGINS` contains complete trusted web origins for OAuth. `MCP_OAUTH_ALLOWED_CLIENT_HOSTS` contains the hostnames whose OAuth clients can connect; see [Allowed OAuth clients](authentication.md#allowed-oauth-clients).
 
 ## Rollout
 
