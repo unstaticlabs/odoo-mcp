@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { OdooClient } from "../odoo/client.js";
-import { attributedContext, OdooContextSchema, PositiveIdSchema } from "../odoo/schemas.js";
+import { attributedContext, JSON_TEXT_LIMIT_NOTE, OdooContextSchema, PositiveIdSchema } from "../odoo/schemas.js";
 import type { RequestContext } from "../runtime/context.js";
 import { CapabilityRegistry, defineCapability } from "./registry.js";
 
@@ -55,7 +55,7 @@ const metadata = {
 export function registerExpenseFamilyCapabilities(registry: CapabilityRegistry, client: OdooClient): void {
   registry.add(defineCapability({
     ...metadata, id: "expenses.draft.split", name: "expenses_split_draft", title: "Split Draft Expense",
-    description: "Split one draft into explicit gross parts through the native wizard. Totals must match at currency precision. Preserves source defaults and evidence; never posts or pays. Read the result before any retry.",
+    description: `Split one draft into explicit gross parts through the native wizard. Totals must match at currency precision. Preserves source defaults and evidence; never posts or pays. Read the result before any retry. ${JSON_TEXT_LIMIT_NOTE}`,
     keywords: ["expense", "split", "gross", "import VAT", "duty"], sortOrder: 264,
     requiredPublicMethods: [{ model: "hr.expense", method: "split_draft_expense" }], output: SplitResult,
     input: z.object({ expense_id: PositiveIdSchema, lines: z.array(SplitLine).min(2).max(50), context: OdooContextSchema }).strict(),
@@ -72,7 +72,7 @@ export function registerExpenseFamilyCapabilities(registry: CapabilityRegistry, 
   }));
   registry.add(defineCapability({
     ...metadata, id: "expenses.draft.family.configure", name: "expenses_correct_draft_family", title: "Correct Draft Expense Family",
-    description: "Explicitly correct company/employee for every named draft split part in one transaction, with per-part mappings or clears. Requires the complete authorized family; preserves document amounts and evidence, and never posts or pays.",
+    description: `Explicitly correct company/employee for every named draft split part in one transaction, with per-part mappings or clears. Requires the complete authorized family; preserves document amounts and evidence, and never posts or pays. ${JSON_TEXT_LIMIT_NOTE}`,
     keywords: ["expense", "split", "family", "company", "employee", "correction"], sortOrder: 265,
     requiredPublicMethods: [{ model: "hr.expense", method: "configure_draft_expense_family" }], output: FamilyResult,
     input: z.object({ expense_id: PositiveIdSchema, expense_ids: z.array(PositiveIdSchema).min(2).max(50),

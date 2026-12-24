@@ -16,6 +16,7 @@ import {
   encodePageCursor,
   FieldNameSchema,
   FieldsSchema,
+  JSON_FILE_LIMIT_NOTE,
   keysetDirection,
   ModelNameSchema,
   MethodNameSchema,
@@ -965,7 +966,7 @@ export function registerGenericCapabilities(registry: CapabilityRegistry, client
     name: "odoo_create_records",
     title: "Create Odoo Records",
     description:
-      "Create one or more records on one model in a single Odoo call and transaction. Use only after describing the model and required fields. Relational (x2many) fields accept either raw Odoo command tuples or the named form {link|unlink|delete|set: [ids]}, {create: [values]}, {update: [{id, values}]}, {clear: true}, which is validated and lowered to those tuples. Pass specification to read the created records back in the same transaction and skip a follow-up read. Do not use this to emulate a multi-step business workflow that has a purpose-built action. On account.move, narration is printable Terms and Conditions; use odoo_add_internal_note for internal accounting commentary.",
+      `Create one or more records on one model in a single Odoo call and transaction. Use only after describing the model and required fields. Relational (x2many) fields accept either raw Odoo command tuples or the named form {link|unlink|delete|set: [ids]}, {create: [values]}, {update: [{id, values}]}, {clear: true}, which is validated and lowered to those tuples. Pass specification to read the created records back in the same transaction and skip a follow-up read. Do not use this to emulate a multi-step business workflow that has a purpose-built action. On account.move, narration is printable Terms and Conditions; use odoo_add_internal_note for internal accounting commentary. ${JSON_FILE_LIMIT_NOTE}`,
     layer: "generic",
     toolsets: ["core"],
     profiles: [],
@@ -1050,7 +1051,7 @@ export function registerGenericCapabilities(registry: CapabilityRegistry, client
     name: "odoo_update_records",
     title: "Update Odoo Records",
     description:
-      "Apply one values object to 1-100 records on one model in a single Odoo call and transaction. Read the records first. Relational (x2many) fields accept either raw Odoo command tuples or the named form {link|unlink|delete|set: [ids]}, {create: [values]}, {update: [{id, values}]}, {clear: true}, which is validated and lowered to those tuples. Pass specification to read the updated records back in the same transaction and skip a follow-up read. Heterogeneous updates and multi-step workflow transitions are intentionally not bundled here. On account.move, narration is printable Terms and Conditions; use odoo_add_internal_note for internal accounting commentary.",
+      `Apply one values object to 1-100 records on one model in a single Odoo call and transaction. Read the records first. Relational (x2many) fields accept either raw Odoo command tuples or the named form {link|unlink|delete|set: [ids]}, {create: [values]}, {update: [{id, values}]}, {clear: true}, which is validated and lowered to those tuples. Pass specification to read the updated records back in the same transaction and skip a follow-up read. Heterogeneous updates and multi-step workflow transitions are intentionally not bundled here. On account.move, narration is printable Terms and Conditions; use odoo_add_internal_note for internal accounting commentary. ${JSON_FILE_LIMIT_NOTE}`,
     layer: "generic",
     toolsets: ["core"],
     profiles: [],
@@ -1389,7 +1390,7 @@ export function registerGenericCapabilities(registry: CapabilityRegistry, client
     name: "odoo_call_method",
     title: "Call Public Odoo Method",
     description:
-      "Call any Odoo-public JSON-2 model method with named kwargs and optional record IDs. Use as an advanced escape hatch for long-tail Distribution functionality, and for ORM methods with no dedicated tool such as onchange (Odoo-computed defaults and derived values for a draft), name_search (resolve a label to an id the way Odoo does), has_access, copy or get_external_id, after inspecting odoo_describe_model when possible. Odoo's own readonly classification decides the execution contract: a method Odoo publishes as readonly is retried like a read, anything else gets one attempt and may report an unknown outcome. Do not use it to chain a supposedly atomic workflow; use one purpose-built business action instead. Private and @api.private methods remain unavailable through Odoo.",
+      `Call any Odoo-public JSON-2 model method with named kwargs and optional record IDs. Use as an advanced escape hatch for long-tail Distribution functionality, and for ORM methods with no dedicated tool such as onchange (Odoo-computed defaults and derived values for a draft), name_search (resolve a label to an id the way Odoo does), has_access, copy or get_external_id, after inspecting odoo_describe_model when possible. Odoo's own readonly classification decides the execution contract: a method Odoo publishes as readonly is retried like a read, anything else gets one attempt and may report an unknown outcome. Do not use it to chain a supposedly atomic workflow; use one purpose-built business action instead. Private and @api.private methods remain unavailable through Odoo. ${JSON_FILE_LIMIT_NOTE}`,
     layer: "generic",
     toolsets: ["core", "advanced"],
     profiles: ["advanced"],

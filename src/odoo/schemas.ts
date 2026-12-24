@@ -46,9 +46,39 @@ function inspectJson(value: unknown, depth: number, state: { keys: number }): vo
   }
 }
 
-export function assertBoundedJson(value: unknown, bytes = 256 * 1024): void {
+/** Ceiling on the serialized JSON arguments of one Odoo call, in UTF-8 bytes. */
+export const MAX_JSON_ARGUMENT_BYTES = 256 * 1024;
+
+// Tool descriptions carry the limit so a caller can size a payload before it
+// sends one. Descriptions stay outside the schema-token budget.
+export const JSON_TEXT_LIMIT_NOTE =
+  `The JSON sent to Odoo may not exceed ${MAX_JSON_ARGUMENT_BYTES} UTF-8 bytes (256 KiB) in total; a non-ASCII character counts as 2 to 4 bytes.`;
+export const JSON_FILE_LIMIT_NOTE =
+  `${JSON_TEXT_LIMIT_NOTE} Base64 counts at its encoded size, so a file fits only up to about 190 KiB.`;
+
+const OVERSIZED_JSON_RECOVERY =
+  "This request was not sent to Odoo. For records or text, send fewer records or shorter values per call; ids, context and field names count too. "
+  + "For a file, use a tool your profile lists: projects_attach_file accepts up to 512 KiB of file content on a project task, and "
+  + "documents_attach_source_evidence accepts a file reference up to 20 MiB on an expense or accounting entry. "
+  + "If neither fits, send a smaller file or ask a person to upload it in Odoo.";
+export const OVERSIZED_METADATA_RECOVERY =
+  "This request was not sent to Odoo. The file is within its own limit; shorten the other arguments, usually context.";
+
+export function assertBoundedJson(
+  value: unknown,
+  bytes = MAX_JSON_ARGUMENT_BYTES,
+  recovery = OVERSIZED_JSON_RECOVERY
+): void {
   inspectJson(value, 0, { keys: 0 });
-  if (Buffer.byteLength(JSON.stringify(value)) > bytes) throw new Error(`JSON exceeds the ${bytes}-byte limit`);
+  const received = Buffer.byteLength(JSON.stringify(value));
+  if (received > bytes) {
+    throw new CapabilityInputError(
+      "JSON_TOO_LARGE",
+      `JSON is ${received} bytes, which exceeds the ${bytes}-byte limit. `
+      + "The limit counts UTF-8 bytes of the serialized JSON, so base64 counts at its encoded size, not its decoded size.",
+      recovery
+    );
+  }
 }
 
 export function assertBoundedDomain(domain: unknown): asserts domain is unknown[] {

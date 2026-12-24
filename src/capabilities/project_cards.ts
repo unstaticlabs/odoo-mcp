@@ -4,6 +4,7 @@ import {
   attributedContext,
   detectedMarkdown,
   htmlBodyContract,
+  JSON_TEXT_LIMIT_NOTE,
   OdooContextSchema,
   PositiveIdSchema,
   richTextHtml
@@ -184,7 +185,7 @@ export function registerProjectCardCapabilities(registry: CapabilityRegistry, cl
     name: "projects_update_task",
     title: "Update Project Card",
     description:
-      "Update one project task card in one write. Stage (stage_id, or stage name within the task's project) requires state in the same call: Odoo resets state otherwise; the read-back confirms both. description replaces the durable brief and must be HTML with description_is_html: true (Markdown refused). link writes github_url (empty clears). sources_add/sources_remove edit the Sources property without losing other properties. Use odoo_add_internal_note for history, activities_schedule for owed work.",
+      `Update one project task card in one write. Stage (stage_id, or stage name within the task's project) requires state in the same call: Odoo resets state otherwise; the read-back confirms both. description replaces the durable brief and must be HTML with description_is_html: true (Markdown refused). link writes github_url (empty clears). sources_add/sources_remove edit the Sources property without losing other properties. Use odoo_add_internal_note for history, activities_schedule for owed work. ${JSON_TEXT_LIMIT_NOTE}`,
     layer: "business_action",
     toolsets: ["projects"],
     profiles: ["projects"],

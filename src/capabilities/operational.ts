@@ -5,6 +5,7 @@ import {
   attributedContext,
   htmlBodyContract,
   HTML_FLAG_CONTRACT,
+  JSON_TEXT_LIMIT_NOTE,
   ModelNameSchema,
   OdooContextSchema,
   PositiveIdSchema,
@@ -160,7 +161,7 @@ export function registerOperationalCapabilities(registry: CapabilityRegistry, cl
     name: "projects_create_task",
     title: "Create Project Task",
     description:
-      "Create one project task with explicit common fields in a single Odoo transaction. Use for routine task creation; use odoo_create_records when additional project.task fields are genuinely needed.",
+      `Create one project task with explicit common fields in a single Odoo transaction. Use for routine task creation; use odoo_create_records when additional project.task fields are genuinely needed. ${JSON_TEXT_LIMIT_NOTE}`,
     layer: "business_action",
     toolsets: ["projects"],
     profiles: ["projects"],
@@ -236,7 +237,7 @@ export function registerOperationalCapabilities(registry: CapabilityRegistry, cl
     name: "projects_attach_file",
     title: "Attach File to Project Task",
     description:
-      "Create one bounded binary attachment on one project task. Use for small agent-generated artifacts; use the Documents archive for larger, versioned, or searchable source documents.",
+      "Create one binary attachment of up to 512 KiB (decoded file size) on one project task. Use for small agent-generated artifacts; a person must upload a larger file in Odoo.",
     layer: "business_action",
     toolsets: ["projects", "documents"],
     profiles: ["projects"],
@@ -261,7 +262,7 @@ export function registerOperationalCapabilities(registry: CapabilityRegistry, cl
     output: ActionOutputSchema,
     async handler({ task_id, name, data_base64, mimetype, context: requestedContext }, context, signal) {
       const payload = decodedBase64Bytes(data_base64);
-      if (payload.bytes > 512 * 1024) throw new Error("Project attachments are limited to 512 KiB; use USL Documents for larger files");
+      if (payload.bytes > 512 * 1024) throw new Error("Project attachments are limited to 512 KiB; ask a person to upload a larger file in Odoo");
       const common = rpcContext(requestedContext, context);
       const tasks = await client.call<unknown[]>(context, "project.task", "read", {
         ids: [task_id], fields: ["id", "display_name"], context: common
@@ -512,7 +513,7 @@ export function registerOperationalCapabilities(registry: CapabilityRegistry, cl
     name: "expenses_configure_draft_vendor_bill",
     title: "Configure Draft Vendor Bill",
     description:
-      "Atomically update curated header fields on one draft vendor bill or credit note, patch its existing product lines, and add product lines the import left out, including taxes and analytics. Odoo validates company, ownership, locks, access, type, and state, then returns recomputed totals, tax lines, and payable lines. Use line_creates for a bill whose document exists but whose lines are missing. terms_and_conditions is printable contract text, not internal commentary; use odoo_add_internal_note for internal Chatter notes in a separate action. This never posts, pays, reconciles, deletes user-entered lines, or accepts generated lines as input.",
+      `Atomically update curated header fields on one draft vendor bill or credit note, patch its existing product lines, and add product lines the import left out, including taxes and analytics. Odoo validates company, ownership, locks, access, type, and state, then returns recomputed totals, tax lines, and payable lines. Use line_creates for a bill whose document exists but whose lines are missing. terms_and_conditions is printable contract text, not internal commentary; use odoo_add_internal_note for internal Chatter notes in a separate action. This never posts, pays, reconciles, deletes user-entered lines, or accepts generated lines as input. ${JSON_TEXT_LIMIT_NOTE}`,
     layer: "business_action",
     toolsets: ["expenses", "accounting"],
     profiles: ["accounting"],
