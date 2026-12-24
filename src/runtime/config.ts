@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { readFileSync } from "node:fs";
+import { isIP } from "node:net";
 import { isAbsolute } from "node:path";
 import { normalizeOdooOrigin, validateOdooDatabase } from "../odoo-target.js";
 import type { OdooPrincipal } from "./context.js";
@@ -61,6 +62,8 @@ export interface OAuthRuntimeConfig {
   authSecret: string;
   encryptionKey: string;
   trustedOrigins: string[];
+  /** Reverse proxies that append to X-Forwarded-For, as addresses or CIDR ranges. */
+  trustedProxies: string[];
   accessTokenSeconds: number;
   refreshTokenSeconds: number;
   grantCeilingSeconds: number;
@@ -80,6 +83,20 @@ export interface OdooHandoffTarget {
 
 function csv(value: string | undefined): string[] {
   return value?.split(",").map((item) => item.trim()).filter(Boolean) ?? [];
+}
+
+function proxyRanges(value: string | undefined): string[] {
+  const ranges = csv(value);
+  for (const range of ranges) {
+    const [address = "", prefix, ...rest] = range.split("/");
+    const family = isIP(address);
+    const maximum = family === 4 ? 32 : 128;
+    const validPrefix = prefix === undefined || (/^\d{1,3}$/.test(prefix) && Number(prefix) >= 1 && Number(prefix) <= maximum);
+    if (!family || !validPrefix || rest.length > 0) {
+      throw new Error("MCP_TRUSTED_PROXIES must contain IP addresses or CIDR ranges, for example 172.16.0.0/12");
+    }
+  }
+  return ranges;
 }
 
 function booleanEnv(value: string | undefined): boolean {
@@ -313,6 +330,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): Runtime
           trustedOrigins: csv(env.MCP_OAUTH_TRUSTED_ORIGINS).length > 0
             ? csv(env.MCP_OAUTH_TRUSTED_ORIGINS)
             : [publicOrigin],
+          trustedProxies: proxyRanges(env.MCP_TRUSTED_PROXIES),
           accessTokenSeconds: boundedInteger(env.MCP_OAUTH_ACCESS_TOKEN_SECONDS, 3600, 300, 86_400, "MCP_OAUTH_ACCESS_TOKEN_SECONDS"),
           refreshTokenSeconds: boundedInteger(env.MCP_OAUTH_REFRESH_TOKEN_SECONDS, 180 * 24 * 3600, 3600, 365 * 24 * 3600, "MCP_OAUTH_REFRESH_TOKEN_SECONDS"),
           grantCeilingSeconds: boundedInteger(env.MCP_OAUTH_GRANT_CEILING_SECONDS, 365 * 24 * 3600, 24 * 3600, 2 * 365 * 24 * 3600, "MCP_OAUTH_GRANT_CEILING_SECONDS"),

@@ -3,6 +3,8 @@
 .ai
 .claude
 .dev.vars
+.env
+secrets
 .wrangler
 dist
 docs

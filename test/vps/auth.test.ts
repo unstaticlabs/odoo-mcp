@@ -201,6 +201,32 @@ describe("OAuth credential vault", () => {
     vault.close();
   });
 
+  it("keeps an old token invalid after the same Agent connects again", () => {
+    const config = oauthConfiguration();
+    const vault = new CredentialVault(config.oauth!, config);
+    const enrollmentId = vault.stableEnrollmentId("default", "usl", 8);
+    const enrollment = {
+      enrollmentId, targetId: "default", publicOrigin: "https://odoo.example", database: "usl",
+      apiKey: "secret", odooUserId: 8, displayName: "Agent User"
+    };
+    const now = Math.floor(Date.now() / 1000);
+    vault.upsert(enrollment);
+    vault.attachUser(enrollmentId, "better-user-8");
+    vault.database.exec("CREATE TABLE session (id TEXT, userId TEXT)");
+    vault.database.exec("INSERT INTO session VALUES ('one', 'better-user-8'), ('two', 'better-user-8'), ('other', 'other-user')");
+    expect(vault.revokeUser("better-user-8")).toBe(true);
+    expect(vault.database.prepare("SELECT id FROM session").all()).toEqual([{ id: "other" }]);
+
+    vault.upsert(enrollment);
+    expect(() => vault.resolve(enrollmentId, now - 60)).toThrow("revoked");
+    expect(vault.resolve(enrollmentId, now + 1)).toMatchObject({ apiKey: "secret" });
+    // A new key for a connected Agent does not end its current tokens.
+    vault.database.prepare("UPDATE odoo_enrollment SET created_at = ?").run(now - 3600);
+    vault.upsert({ ...enrollment, apiKey: "rotated" });
+    expect(vault.resolve(enrollmentId, now - 60)).toMatchObject({ apiKey: "rotated" });
+    vault.close();
+  });
+
   it("encrypts, validates, and round-trips a complete Agent access snapshot", () => {
     const config = oauthConfiguration();
     const vault = new CredentialVault(config.oauth!, config);
@@ -290,6 +316,7 @@ describe("OAuth enrollment credentials", () => {
     const source = new Request("https://mcp.example/oauth/enroll", {
       headers: {
         Cookie: "session=opaque",
+        "X-Forwarded-For": "192.0.2.10",
         Origin: "https://untrusted.example"
       }
     });
@@ -297,6 +324,7 @@ describe("OAuth enrollment credentials", () => {
 
     expect(headers.get("Origin")).toBe("https://mcp.example");
     expect(headers.get("Cookie")).toBe("session=opaque");
+    expect(headers.get("X-Forwarded-For")).toBe("192.0.2.10");
     expect(headers.get("Content-Type")).toBe("application/json");
   });
 

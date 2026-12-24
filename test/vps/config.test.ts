@@ -175,4 +175,19 @@ describe("runtime target mapping", () => {
     });
     expect(config.analytics.pseudonymizationKey).toEqual(Buffer.alloc(32, 7));
   });
+
+  it("accepts only addresses and ranges as trusted proxies", () => {
+    const load = (value?: string) => loadRuntimeConfig(environment({
+      MCP_OAUTH_ENABLED: "true",
+      MCP_OAUTH_DATABASE: "/data/oauth.sqlite",
+      BETTER_AUTH_SECRET: "synthetic",
+      MCP_CREDENTIAL_ENCRYPTION_KEY: "synthetic",
+      MCP_TRUSTED_PROXIES: value
+    })).oauth!.trustedProxies;
+    expect(load()).toEqual([]);
+    expect(load("172.16.0.0/12, ::1")).toEqual(["172.16.0.0/12", "::1"]);
+    for (const invalid of ["caddy", "10.0.0.0/33", "0.0.0.0/0", "10.0.0.0/8/8", "10.0.0.0/"]) {
+      expect(() => load(invalid), invalid).toThrow("MCP_TRUSTED_PROXIES");
+    }
+  });
 });

@@ -304,7 +304,7 @@ export class AgentAccessSnapshotCache {
         return entry.snapshot;
       }
     }
-    if (entry.inflight) return await entry.inflight;
+    if (entry.inflight) return await this.joinRefresh(entry.inflight, signal, options.timeoutMs);
     return await this.refresh(
       entry,
       "initial",
@@ -314,6 +314,33 @@ export class AgentAccessSnapshotCache {
       options.requireSurface ?? false,
       options.timeoutMs
     );
+  }
+
+  /** Wait for a running refresh within the caller's own limit. The refresh continues. */
+  private async joinRefresh(
+    inflight: Promise<AgentAccessSnapshot>,
+    signal?: AbortSignal,
+    timeoutMs?: number
+  ): Promise<AgentAccessSnapshot> {
+    if (!signal && timeoutMs === undefined) return await inflight;
+    signal?.throwIfAborted();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let abort: (() => void) | undefined;
+    try {
+      return await Promise.race([
+        inflight,
+        new Promise<never>((_resolve, reject) => {
+          if (timeoutMs !== undefined) {
+            timer = setTimeout(() => reject(new AgentAccessWarmingError(undefined, "timeout")), timeoutMs);
+          }
+          abort = () => reject(signal!.reason);
+          signal?.addEventListener("abort", abort, { once: true });
+        })
+      ]);
+    } finally {
+      clearTimeout(timer);
+      if (abort) signal?.removeEventListener("abort", abort);
+    }
   }
 
   async warm(

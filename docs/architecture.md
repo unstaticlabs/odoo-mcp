@@ -48,7 +48,7 @@ Arguments are named JSON values. Each call is one Odoo transaction. The adapter 
 
 Authenticated `/doc-bearer/index.json` and `/doc-bearer/{model}.json` are the primary model/field/public-method metadata source. The index also reports caller-specific CRUD access. That access only filters the catalogue for convenience; each business request still authenticates and is authorized by Odoo. `fields_get` is a fallback where API documentation is unavailable. Document capabilities call the `usl.document` `mcp_*` facade and link methods. Rebuilt accounting capabilities query the Distribution's `rebuild.account.*` views.
 
-Read calls retry transient network failures and HTTP 429/502/503/504 at most three total attempts while respecting `Retry-After`. Mutations receive one attempt. Structured Odoo rejections are `not_applied`; an interrupted or ambiguous mutation completion is `unknown` and is never replayed automatically.
+Read calls retry transient network failures and HTTP 429/502/503/504 at most three total attempts while respecting `Retry-After`. A read that reaches its time limit is not sent again, because Odoo can still work on it. Mutations receive one attempt. Structured Odoo rejections are `not_applied`; an interrupted or ambiguous mutation completion is `unknown` and is never replayed automatically.
 
 `odoo_call_method` deliberately preserves Odoo's public-method flexibility. The MCP validates model/method syntax, named arguments, bounded context, body size, depth, and key count. Odoo rejects private, unsafe, or `@api.private` methods and enforces the selected identity's permissions. The MCP does not maintain a method allowlist or infer whether an arbitrary public method is safe or idempotent.
 

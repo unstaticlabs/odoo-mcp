@@ -294,4 +294,18 @@ describe("JSON-2 adapter", () => {
       code: "payload_too_large"
     });
   });
+
+  it("sends a read that timed out one time only", async () => {
+    let calls = 0;
+    const fetcher = async (_input: unknown, init?: RequestInit): Promise<Response> => {
+      calls++;
+      return await new Promise((_resolve, reject) => {
+        init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason), { once: true });
+      });
+    };
+    const client = new OdooClient(8, 1024, fetcher as typeof fetch);
+    await expect(client.call(requestContext(), "account.move", "formatted_read_group", { domain: [] }, { timeoutMs: 10 }))
+      .rejects.toMatchObject({ code: "timeout", message: expect.stringContaining("smaller domain") });
+    expect(calls).toBe(1);
+  });
 });
