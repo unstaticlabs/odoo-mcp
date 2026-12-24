@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { migrateLegacyAccountIssuer } from "../../src/auth/migrations.js";
 
@@ -44,13 +44,13 @@ describe("native Better Auth legacy issuer migration", () => {
     }
   });
 
-  it("preserves generated distinct native account keys and stored values without reinterpreting them", () => {
+  it("preserves generated distinct native account keys and stored values without reinterpreting them", async () => {
     const account = fc.record({
       provider: fc.string({minLength: 1, maxLength: 20}),
       account: fc.string({minLength: 1, maxLength: 20}),
       password: fc.option(fc.string({maxLength: 60}), {nil: null})
     });
-    fc.assert(fc.property(fc.uniqueArray(account, {
+    await fc.assert(fc.property(fc.uniqueArray(account, {
       selector: value => JSON.stringify([value.provider, value.account]), maxLength: 12
     }), values => {
       const db = legacy();

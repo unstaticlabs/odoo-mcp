@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCapabilityRegistry } from "../../src/capabilities/index.js";
 import { TEXT_PAGE_DEFAULT_LIMIT, textPage, type TextPage } from "../../src/capabilities/text_page.js";
@@ -33,8 +33,8 @@ const text = fc.array(fc.oneof(awkward, fc.string({ unit: "binary", maxLength: 8
 const limit = fc.integer({ min: 6, max: 64 });
 
 describe("text pages", () => {
-  it("join back into the exact value, each within its escaped limit", () => {
-    fc.assert(fc.property(text, limit, (value, max) => {
+  it("join back into the exact value, each within its escaped limit", async () => {
+    await fc.assert(fc.property(text, limit, (value, max) => {
       const pages = allPages(value, max);
       expect(pages.map((page) => page.content).join("")).toBe(value);
       for (const page of pages) expect(escaped(page.content)).toBeLessThanOrEqual(max);
@@ -42,8 +42,8 @@ describe("text pages", () => {
     }));
   });
 
-  it("count code points, never split a surrogate pair, and fill each page", () => {
-    fc.assert(fc.property(text, limit, (value, max) => {
+  it("count code points, never split a surrogate pair, and fill each page", async () => {
+    await fc.assert(fc.property(text, limit, (value, max) => {
       const points = Array.from(value);
       let offset = 0;
       for (const page of allPages(value, max)) {
@@ -62,8 +62,8 @@ describe("text pages", () => {
     }));
   });
 
-  it("starts any page at the requested code point and reports one digest of the whole value", () => {
-    fc.assert(fc.property(text, limit, fc.nat(80), (value, max, start) => {
+  it("starts any page at the requested code point and reports one digest of the whole value", async () => {
+    await fc.assert(fc.property(text, limit, fc.nat(80), (value, max, start) => {
       const points = Array.from(value);
       const page = textPage(value, start, max);
       expect(points.slice(start).join("").startsWith(page.content)).toBe(true);
