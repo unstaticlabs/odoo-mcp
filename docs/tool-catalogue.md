@@ -51,7 +51,7 @@ Further generic substrate tools are available in every writable profile:
 - `odoo_aggregate_records` and `odoo_describe_environment`;
 - `odoo_create_records`, `odoo_update_records`, `odoo_archive_records`, `odoo_post_message`, and `odoo_call_method`.
 
-`odoo_submit_feedback` is also present in every writable MCP profile. It lets any active governed Agent create one structured, low-trust report in the configured MCP development Inbox, even when that Agent has no Project application access. The Odoo method fixes and validates the destination, escapes all submitted text, and creates the task plus its audit marker in one transaction. The explicit `/mcp/read-only` transport profile hides it because that profile contains no mutations.
+`odoo_submit_feedback` is also present in every writable MCP profile. It lets any active governed Agent create one structured, low-trust report in the configured MCP development Inbox, even when that Agent has no Project application access. The Odoo method fixes and validates the destination, escapes all submitted text, and creates the task plus its audit marker in one transaction. The tool is visible when the modules `usl_access_control` and `project` are installed. It does not wait for `usl.agent` in the API catalogue, because Odoo hides that model from every Agent. An Odoo release without the method answers `ODOO_MODEL_OR_METHOD_NOT_FOUND`, and nothing is filed. The explicit `/mcp/read-only` transport profile hides it because that profile contains no mutations.
 
 The only advanced-only generic tool is `odoo_delete_records`.
 
