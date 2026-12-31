@@ -191,6 +191,10 @@ export function credentialEndpointHeaders(publicOrigin: string, source: Request)
   });
   const cookie = source.headers.get("Cookie");
   if (cookie) headers.set("Cookie", cookie);
+  // Better Auth counts sign-in attempts by client address. Without this
+  // header, all users share one counter.
+  const forwardedFor = source.headers.get("X-Forwarded-For");
+  if (forwardedFor) headers.set("X-Forwarded-For", forwardedFor);
   return headers;
 }
 
@@ -241,6 +245,7 @@ export function createOAuthService(
     basePath: "/api/auth",
     trustedOrigins: oauth.trustedOrigins,
     emailAndPassword: { enabled: true },
+    advanced: { ipAddress: { trustedProxies: oauth.trustedProxies } },
     plugins: [
       jwt(),
       mcp({
@@ -714,7 +719,7 @@ button.addEventListener('click', async () => { button.disabled = true; const res
       if (!enrollmentId) return json({ error: "invalid_token", message: "The token has no Odoo enrollment" }, 401);
       const started = Date.now();
       try {
-        const principal = vault.resolve(enrollmentId);
+        const principal = vault.resolve(enrollmentId, claims.iat ?? 0);
         const authInfo = bearerAuthInfo(claims, principal, request);
         const context = createRequestContext(profile, principal, authInfo);
         context.eventObserver = services.observability;

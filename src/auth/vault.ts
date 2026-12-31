@@ -371,11 +371,18 @@ export class CredentialVault implements AgentAccessSnapshotStore {
     return typeof row?.id === "string" ? row.id : null;
   }
 
-  resolve(enrollmentId: string): OdooPrincipal {
+  /**
+   * Resolve an enrollment to its Odoo credential. A reconnected Agent keeps
+   * its enrollment ID, so pass the issue time of a token: a token from before
+   * a disconnect stays invalid.
+   */
+  resolve(enrollmentId: string, tokenIssuedAt?: number): OdooPrincipal {
     const row = this.database.prepare(
       "SELECT * FROM odoo_enrollment WHERE enrollment_id = ?"
     ).get(enrollmentId) as EnrollmentRow | undefined;
-    if (!row) throw new Error("The Odoo enrollment was revoked or no longer exists");
+    if (!row || (tokenIssuedAt !== undefined && tokenIssuedAt < row.created_at)) {
+      throw new Error("The Odoo enrollment was revoked or no longer exists");
+    }
     if (row.grant_expires_at <= Math.floor(Date.now() / 1000)) {
       this.database.prepare(
         "DELETE FROM odoo_agent_access_snapshot WHERE enrollment_id = ?"
@@ -511,7 +518,7 @@ export class CredentialVault implements AgentAccessSnapshotStore {
   revokeUser(userId: string): boolean {
     const transaction = this.database.transaction(() => {
       const removed = this.database.prepare("DELETE FROM odoo_enrollment WHERE user_id = ?").run(userId).changes > 0;
-      for (const table of ["oauthAccessToken", "oauthRefreshToken", "oauthConsent"]) {
+      for (const table of ["oauthAccessToken", "oauthRefreshToken", "oauthConsent", "session"]) {
         if (!tableExists(this.database, table)) continue;
         const column = userColumn(this.database, table);
         if (column) this.database.prepare(`DELETE FROM ${table} WHERE ${column} = ?`).run(userId);
