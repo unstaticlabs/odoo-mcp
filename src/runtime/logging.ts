@@ -1,6 +1,7 @@
 export type EventName =
   | "analytics.configuration"
   | "auth.resolved"
+  | "auth.client.refused"
   | "auth.token.failed"
   | "auth.enrollment.completed"
   | "auth.enrollment.handoff"

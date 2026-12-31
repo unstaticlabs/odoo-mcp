@@ -14,6 +14,7 @@ import { resolveDirectConnection, type RuntimeConfig } from "../runtime/config.j
 import { emitEvent } from "../runtime/logging.js";
 import type { RuntimeServices } from "../runtime/server.js";
 import { CredentialVault, type ValidatedEnrollment } from "./vault.js";
+import { isAllowedRedirect, isLoopbackRedirect, refusedClientLocation } from "./client_policy.js";
 import { oauthDependencyBoundary } from "./dependencies.js";
 import { migrateLegacyAccountIssuer } from "./migrations.js";
 import { verifyOAuthQueryParams, type ClientMetadataResourceFetch } from "@better-auth/oauth-provider";
@@ -81,7 +82,8 @@ function hostOf(value: string | null): string | null {
 }
 
 function cleanLabel(value: string): string {
-  return value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+  // Format characters can hide text or change its direction on the page.
+  return value.replace(/\p{Cc}/gu, " ").replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim();
 }
 
 /**
@@ -155,7 +157,8 @@ function page(title: string, content: string, script: string, nonce: string): st
     input { box-sizing: border-box; width: 100%; margin-top: .35rem; padding: .7rem; border: 1px solid #aeb7c2; border-radius: .4rem; font: inherit; }
     button { margin-top: 1.25rem; padding: .7rem 1rem; border: 0; border-radius: .4rem; background: #714b67; color: white; font: inherit; font-weight: 700; cursor: pointer; }
     button[disabled] { opacity: .55; cursor: wait; } #message { min-height: 1.5rem; color: #9d1c20; }
-    code { font-size: .9em; }
+    button.secondary { margin-right: .5rem; border: 1px solid #aeb7c2; background: transparent; color: inherit; }
+    code { font-size: .9em; } dt { margin-top: .75rem; font-weight: 600; } dd { margin: .15rem 0 0; overflow-wrap: anywhere; }
     @media (prefers-color-scheme: dark) { body { background: #11151a; color: #eef2f5; } main { background: #1b222a; border-color: #3b4652; } }
   </style>
 </head>
@@ -251,6 +254,12 @@ export function createOAuthService(
         grantTypes: ["authorization_code", "refresh_token"],
         accessTokenExpiresIn: oauth.accessTokenSeconds,
         refreshTokenExpiresIn: oauth.refreshTokenSeconds,
+        // A person who holds only a login session must not manage clients.
+        clientPrivileges: () => false,
+        // authFetch explains a refused client. This check also covers every
+        // other way to resume an authorization.
+        validateRedirectUri: (redirectUri, _registered, isRegistered) =>
+          isRegistered && isAllowedRedirect(redirectUri, oauth.allowedClientHosts),
         customAccessTokenClaims: ({ user }) => {
           if (!user?.email) throw new Error("An Odoo enrollment is required for this OAuth grant");
           const enrollmentId = vault.enrollmentIdForEmail(user.email);
@@ -322,6 +331,28 @@ export function createOAuthService(
     const merged = new Headers(response.headers);
     for (const [name, value] of new Headers(headers)) merged.set(name, value);
     return new Response(response.body, { status, headers: merged });
+  }
+
+  /** Tell the user, and through them the operator, why this client cannot connect. */
+  function refusedClientPage(location: string): Response {
+    emitEvent("auth.client.refused", { status: "rejected", error_name: "client_host_not_allowed" });
+    return messagePage(
+      403,
+      "This client is not allowed",
+      `<p>This server does not accept connections from <strong>${escapeHtml(location.slice(0, 253))}</strong>. No access was given.</p>
+<p>If you did not start this connection, close this page. If you know this client, ask the operator of this server to add its host to <code>MCP_OAUTH_ALLOWED_CLIENT_HOSTS</code>.</p>`
+    );
+  }
+
+  /** The authorization parameters, from the query or from a form body. */
+  async function authorizationParameters(request: Request): Promise<URLSearchParams | null> {
+    const url = new URL(request.url);
+    if (url.pathname.replace(/\/+$/, "") !== "/api/auth/oauth2/authorize") return null;
+    const parameters = new URLSearchParams(url.search);
+    if (request.method === "POST") {
+      for (const [name, value] of new URLSearchParams(await request.clone().text())) parameters.append(name, value);
+    }
+    return parameters;
   }
 
   /**
@@ -641,21 +672,60 @@ form.addEventListener('submit', async (event) => {
 
   async function consentFetch(request: Request): Promise<Response> {
     if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { Allow: "GET" });
+    await ready;
+    const oauthQuery = new URL(request.url).search.slice(1);
+    // Only show, and only offer to allow, a request that this server signed.
+    if (!oauthQuery || !await verifyOAuthQueryParams(oauthQuery, oauth!.authSecret)) {
+      return messagePage(
+        400,
+        "Authorization request expired",
+        "<p>This authorization request is not valid or is expired. Start the connection again from your MCP client.</p>"
+      );
+    }
+    const parameters = new URLSearchParams(oauthQuery);
+    const refused = refusedClientLocation(parameters, oauth!.allowedClientHosts);
+    if (refused) return refusedClientPage(refused);
+    const auth = await initializedAuth;
+    const session = await auth.api.getSession({ headers: request.headers });
+    const agent = session ? vault.enrolledAgent(session.user.id) : null;
+    if (!agent) {
+      return messagePage(
+        401,
+        "Connect an Odoo Agent first",
+        `<p>This browser has no connected Odoo Agent.</p><p><a href="${escapeHtml(`/oauth/enroll?${oauthQuery}`)}">Connect an Odoo Agent</a></p>`
+      );
+    }
+    const clientId = parameters.get("client_id") ?? "";
+    const redirectUri = parameters.get("redirect_uri") ?? "";
+    const clientName = cleanLabel(vault.clientDisplayName(clientId) ?? "").slice(0, 80).trim();
+    const clientHost = hostOf(clientId);
+    const local = isLoopbackRedirect(redirectUri);
+    const details = [
+      ["Client name, chosen by the client", clientName || "No name"],
+      ...(clientHost ? [["Client host", clientHost]] : []),
+      ["Access goes to", `${hostOf(redirectUri) ?? "Unknown"}${local ? " (an application on this computer)" : ""}`],
+      ["Odoo Agent", cleanLabel(agent.displayName) || "No name"],
+      ["Odoo", hostOf(agent.publicOrigin) ?? agent.publicOrigin]
+    ].map(([term, value]) => `<dt>${escapeHtml(term!)}</dt><dd>${escapeHtml(value!)}</dd>`).join("");
     const nonce = randomBytes(18).toString("base64url");
     return html(page(
       "Authorize Odoo MCP",
       `<h1>Authorize Odoo MCP</h1>
-<p>This client will act through the Odoo identity you just connected. Odoo remains authoritative for every record and business operation.</p>
-<button id="allow" type="button">Allow access</button>
+<p>If you allow it, this client can read and change in Odoo everything that this Agent can.</p>
+<dl>${details}</dl>
+<p>Allow access only if you started this connection yourself${local ? ", in an application on this computer" : ""}. If not, select Deny.</p>
+<button id="deny" class="secondary" type="button">Deny</button><button id="allow" type="button">Allow access</button>
 <p id="message" role="alert"></p>`,
-      `const button = document.querySelector('#allow');
+      `const buttons = document.querySelectorAll('button');
 const message = document.querySelector('#message');
-button.addEventListener('click', async () => {
-  button.disabled = true;
+const setDisabled = (disabled) => buttons.forEach((button) => { button.disabled = disabled; });
+const decide = async (accept) => {
+  setDisabled(true);
+  message.textContent = '';
   try {
     const response = await fetch('/api/auth/oauth2/consent', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({accept: true, oauth_query: location.search.slice(1)})
+      body: JSON.stringify({accept, oauth_query: location.search.slice(1)})
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.message || data.error || 'Authorization failed');
@@ -664,8 +734,10 @@ button.addEventListener('click', async () => {
     const destination = new URL(candidate, location.origin);
     if (!['http:', 'https:'].includes(destination.protocol)) throw new Error('The authorization server returned an invalid continuation URL');
     location.assign(destination.href);
-  } catch (error) { message.textContent = error instanceof Error ? error.message : String(error); button.disabled = false; }
-});`,
+  } catch (error) { message.textContent = error instanceof Error ? error.message : String(error); setDisabled(false); }
+};
+document.querySelector('#allow').addEventListener('click', () => decide(true));
+document.querySelector('#deny').addEventListener('click', () => decide(false));`,
       nonce
     ), nonce);
   }
@@ -767,6 +839,9 @@ button.addEventListener('click', async () => { button.disabled = true; const res
     ready,
     authFetch: async (request) => {
       await ready;
+      const parameters = await authorizationParameters(request);
+      const refused = parameters && refusedClientLocation(parameters, oauth.allowedClientHosts);
+      if (refused) return refusedClientPage(refused);
       const auth = await initializedAuth;
       return await dependencyBoundary.run(request, auth.handler);
     },

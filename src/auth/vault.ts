@@ -371,6 +371,14 @@ export class CredentialVault implements AgentAccessSnapshotStore {
     return typeof row?.id === "string" ? row.id : null;
   }
 
+  /** The Agent that a signed-in OAuth user acts as. */
+  enrolledAgent(userId: string): { displayName: string; publicOrigin: string } | null {
+    const row = this.database.prepare(
+      "SELECT display_name, public_origin FROM odoo_enrollment WHERE user_id = ? AND grant_expires_at > ?"
+    ).get(userId, Math.floor(Date.now() / 1000)) as { display_name: string; public_origin: string } | undefined;
+    return row ? { displayName: row.display_name, publicOrigin: row.public_origin } : null;
+  }
+
   resolve(enrollmentId: string): OdooPrincipal {
     const row = this.database.prepare(
       "SELECT * FROM odoo_enrollment WHERE enrollment_id = ?"

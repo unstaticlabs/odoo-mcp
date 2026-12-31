@@ -30,6 +30,7 @@ function configuration(extra: Record<string, string> = {}) {
     MCP_PUBLIC_ORIGIN: ORIGIN,
     MCP_OAUTH_ENABLED: "true",
     MCP_OAUTH_ODOO_HANDOFF: "true",
+    MCP_OAUTH_ALLOWED_CLIENT_HOSTS: "client.example",
     MCP_OAUTH_DATABASE: join(directory, "oauth.sqlite"),
     BETTER_AUTH_SECRET: "a-development-secret-that-is-long-enough-for-tests",
     MCP_CREDENTIAL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),

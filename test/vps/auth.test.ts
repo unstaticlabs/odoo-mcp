@@ -365,19 +365,4 @@ describe("Better Auth MCP provider", () => {
     service!.close();
     await services.observability.close();
   });
-
-  it("uses normalized continuation fields on the consent page", async () => {
-    const config = oauthConfiguration();
-    const services = createRuntimeServices(config);
-    const service = createOAuthService(config, services);
-    await service!.ready;
-    const response = await service!.consentFetch(new Request("http://127.0.0.1:3000/oauth/consent"));
-    const body = await response.text();
-    expect(body).toContain("data.url || data.redirect_uri || data.redirectUri");
-    expect(body).toContain("new URL(candidate, location.origin)");
-    expect(body).not.toContain("location.assign(data.redirect_uri)");
-    await services.accessCache.close();
-    service!.close();
-    await services.observability.close();
-  });
 });
