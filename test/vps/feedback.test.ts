@@ -38,6 +38,41 @@ describe("Agent feedback capability", () => {
       .toContain("odoo_submit_feedback");
   });
 
+  it("stays visible although Odoo hides usl.agent from the catalogue of every Agent", () => {
+    const registry = createCapabilityRegistry(new OdooClient());
+    const catalogue = {
+      modules: new Set(["project", "usl_access_control"]),
+      publicMethods: new Map([["project.task", new Set(["message_post"])]]),
+      modelAccess: new Map()
+    };
+    const names = (availability: Parameters<typeof registry.list>[1]) =>
+      registry.list("default", availability).map((tool) => tool.name);
+
+    expect(names(catalogue)).toContain("odoo_submit_feedback");
+    // Without a catalogue, or without the module that owns the method, it stays hidden.
+    expect(names({ modules: null, publicMethods: null, modelAccess: null })).not.toContain("odoo_submit_feedback");
+    expect(names({ ...catalogue, modules: new Set(["project"]) })).not.toContain("odoo_submit_feedback");
+  });
+
+  it("explains that nothing was filed when the Odoo release has no feedback method", async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json(
+      { name: "werkzeug.exceptions.NotFound", message: "the method does not exist" },
+      { status: 404 }
+    ));
+    const client = await connected(fetcher);
+
+    const result = await client.callTool({
+      name: "odoo_submit_feedback",
+      arguments: { category: "usability", impact: "minor", title: "Synthetic", summary: "A made-up report." }
+    });
+
+    expect(result.isError).toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(result.content[0]!.text)).toMatchObject({
+      error: { code: "ODOO_MODEL_OR_METHOD_NOT_FOUND", outcome: "not_applied", retryable: false }
+    });
+  });
+
   it("submits one bounded Odoo transaction with server release identity", async () => {
     const fetcher = vi.fn<typeof fetch>(async () => Response.json({
       task_id: 321,

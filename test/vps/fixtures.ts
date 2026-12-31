@@ -70,7 +70,7 @@ export function requestContext(accessMode: "read_only" | "read_write" | "mixed" 
     correlationId: "correlation-test",
     profile: "default",
     availablePublicMethods: new Map([
-      ["usl.agent", new Set(["current_identity", "submit_mcp_feedback"])],
+      // No "usl.agent": Odoo hides that model from every Agent, so its catalogue never lists it.
       ["usl.docs.guide", new Set(["search_pages", "read_page", "list_pages"])],
       ["usl.document", new Set([
         "mcp_search",
