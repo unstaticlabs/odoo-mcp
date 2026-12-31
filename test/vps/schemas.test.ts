@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   assertBoundedDomain,
@@ -18,8 +18,8 @@ import {
 } from "../../src/odoo/schemas.js";
 
 describe("generic substrate bounds", () => {
-  it("round-trips every supported cursor offset", () => {
-    fc.assert(fc.property(
+  it("round-trips every supported cursor offset", async () => {
+    await fc.assert(fc.property(
       fc.integer({ min: 0, max: 10_000_000 }),
       fc.string({ minLength: 1, maxLength: 64 }),
       (offset, fingerprint) => {
@@ -179,8 +179,8 @@ describe("named call scope", () => {
 });
 
 describe("page cursors", () => {
-  it("round-trips keyset and offset cursors bound to one fingerprint", () => {
-    fc.assert(fc.property(
+  it("round-trips keyset and offset cursors bound to one fingerprint", async () => {
+    await fc.assert(fc.property(
       fc.integer({ min: 1, max: 10_000_000 }),
       fc.string({ minLength: 1, maxLength: 64 }),
       (after, fingerprint) => {
